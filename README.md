@@ -2,8 +2,8 @@
 
 A small menu bar app that keeps your Mac awake, written in [Blood](https://github.com/anomalyco/blood).
 
-- **Click** the drop to stay awake, and click again to stop. A filled drop means awake.
-- **Right-click** (or Control-click) for the menu: 15 minutes to 8 hours, a custom time, or indefinitely.
+- **Click** the drop to pick 15 minutes, 30 minutes, 1 hour, a custom time, or indefinitely.
+- **Right-click** (or Control-click) to turn it on or off straight away. A filled drop means awake.
 - **Allow Display to Sleep** keeps the Mac working with the screen off.
 - **Stop at 20% Battery** is on by default. A session you start below 20% keeps going, since you asked for it.
 - **Start at Login** opens the app when you log in. It never starts a session by itself.
@@ -67,4 +67,6 @@ To sign a build for other people, set `SIGN_ID` to your Developer ID and then no
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The widget borrows the look of [blood-lang.org](https://blood-lang.org) and its fonts, Anton
+and OpenMono, which are under the SIL Open Font License (see `widget/fonts`). This is an independent
+project, not made or endorsed by the Blood team.

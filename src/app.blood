@@ -110,7 +110,7 @@ priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
         let name = if s.model.is_on() { "drop.fill" } else { "drop" }
         let status = status_text(s.model, at)
         Kit.set_image(button, Kit.symbol(Kit.image_class(), ns(name), ns("Blood Pressure: $status")))
-        Kit.set_tooltip(button, ns("$status\nClick to turn on or off, right-click for options"))
+        Kit.set_tooltip(button, ns("$status\nClick for options, right-click to turn on or off"))
     }
     share(s.model.session)
     store(this, s)
@@ -147,19 +147,19 @@ priv fn status_text(m: Model, at: i64) -> str needs { Kit } {
 }
 
 pub fn clicked(this: Obj) needs { Kit, PowerKit, std.Unsafe } {
-    let wants_menu = match Kit.current_event(shared_app()) {
+    let wants_toggle = match Kit.current_event(shared_app()) {
         .Some(event) => Kit.event_type(event) == RIGHT_MOUSE_UP || (Kit.event_modifiers(event) & CONTROL_KEY) != 0
         .None => false
     }
-    let s = load(this)
-    if wants_menu {
-        // The menu is attached only while it is open; otherwise a plain click would open it too.
-        Kit.set_menu(s.status_item, .Some(s.menu))
-        if Kit.status_button(s.status_item) is .Some(button) { Kit.perform_click(button, .None) }
-        Kit.set_menu(s.status_item, .None)
+    if wants_toggle {
+        perform(this, .Toggle)
         return
     }
-    perform(this, .Toggle)
+    let s = load(this)
+    // The menu is attached only while it is open; otherwise a right-click would open it too.
+    Kit.set_menu(s.status_item, .Some(s.menu))
+    if Kit.status_button(s.status_item) is .Some(button) { Kit.perform_click(button, .None) }
+    Kit.set_menu(s.status_item, .None)
 }
 
 pub fn open_urls(this: Obj, urls: Obj) needs { Kit, PowerKit, std.Unsafe } {

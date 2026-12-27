@@ -83,7 +83,6 @@ test "durations round up to whole minutes" {
 test "preset titles" {
     assert preset_title(15) == "15 Minutes"
     assert preset_title(60) == "1 Hour"
-    assert preset_title(480) == "8 Hours"
 }
 
 test "custom durations people type" {

@@ -37,7 +37,7 @@ pub const MAX_MINUTES: i64 = 10080
 /// How often a running session looks at the battery.
 pub const CHECK_SECONDS: i64 = 30
 
-pub fn presets() -> Vec<i64> { [15, 30, 60, 120, 240, 480] }
+pub fn presets() -> Vec<i64> { [15, 30, 60] }
 
 pub fn Model.is_on(m: Model) -> bool { !(m.session is .Off) }
 
@@ -98,9 +98,7 @@ pub fn duration_text(seconds: i64) -> str {
 }
 
 pub fn preset_title(minutes: i64) -> str {
-    if minutes < 60 { return "$minutes Minutes" }
-    let hours = minutes / 60
-    if hours == 1 { "1 Hour" } else { "$hours Hours" }
+    if minutes == 60 { "1 Hour" } else { "$minutes Minutes" }
 }
 
 /// Reads "45", "45m", "2h" or "1h 30m" as minutes. A bare number is minutes. `None` for anything

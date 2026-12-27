@@ -46,38 +46,66 @@ struct Status: View {
     let session: Session
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: session.isOn ? "drop.fill" : "drop")
-                .font(.title)
-                .foregroundStyle(session.isOn ? .red : .secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            Drop()
+                .fill(session.isOn ? Brand.red : Brand.quiet)
+                .frame(width: 27, height: 38)
+                .accessibilityHidden(true)
                 .widgetAccentable()
             Spacer(minLength: 0)
-            Text(session.isOn ? "Awake" : "Can sleep").font(.headline)
-            Group {
-                switch session {
-                case .off: Text("Click to keep awake")
-                case .forever: Text("Until you turn it off")
-                case .until(let end): Text("Until \(end, style: .time)")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            Lettering(text: session.isOn ? "AWAKE" : "OFF", face: .display, size: 40, tear: 0.35)
+                .foregroundStyle(session.isOn ? Brand.red : Brand.quiet)
+                .widgetAccentable()
+            Lettering(text: detail, face: .text, size: 11)
+                .foregroundStyle(Brand.ink)
+                // Descenders come and go with the wording; the headline shouldn't move with them.
+                .frame(height: 12, alignment: .top)
+                .padding(.top, 9)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var detail: String {
+        switch session {
+        case .off: "click to stay up"
+        case .forever: "until you stop it"
+        case .until(let end): "until \(end.formatted(date: .omitted, time: .shortened))"
+        }
     }
 }
 
 struct Choice: View {
     let title: String
     let command: String
+    let label: String
+    var size: CGFloat = 14
+    var color = Brand.red
 
     var body: some View {
         Link(destination: link(command)) {
-            Text(title)
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Color.primary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            Label(text: title, size: size).fill(color)
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+struct Choices: View {
+    let session: Session
+
+    var body: some View {
+        Grid(horizontalSpacing: 5, verticalSpacing: 5) {
+            GridRow {
+                Choice(title: "15M", command: "15m", label: "15 minutes")
+                Choice(title: "30M", command: "30m", label: "30 minutes")
+            }
+            GridRow {
+                Choice(title: "1H", command: "1h", label: "1 hour")
+                Choice(title: "∞", command: "on", label: "Indefinitely", size: 28)
+            }
+            GridRow {
+                Choice(title: "TURN OFF", command: "off", label: "Turn off", color: session.isOn ? Brand.ink : Brand.slab)
+                    .gridCellColumns(2)
+            }
         }
     }
 }
@@ -89,16 +117,10 @@ struct PressureView: View {
     var body: some View {
         HStack(spacing: 12) {
             Status(session: entry.session)
-            if family == .systemMedium {
-                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                    GridRow { Choice(title: "30m", command: "30m"); Choice(title: "1h", command: "1h") }
-                    GridRow { Choice(title: "2h", command: "2h"); Choice(title: "4h", command: "4h") }
-                    GridRow { Choice(title: "On", command: "on"); Choice(title: "Off", command: "off") }
-                }
-            }
+            if family == .systemMedium { Choices(session: entry.session) }
         }
         .widgetURL(link("toggle"))
-        .containerBackground(.background, for: .widget)
+        .containerBackground(Brand.ground, for: .widget)
     }
 }
 

@@ -11,10 +11,11 @@ widget="$app/Contents/PlugIns/PressureWidget.appex"
 target=arm64-apple-macos15.0
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources" "$widget/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
 cp assets/icon.icns "$app/Contents/Resources/icon.icns"
 cp widget/Info.plist "$widget/Contents/Info.plist"
+cp widget/fonts/* "$widget/Contents/Resources/"
 
 # The three parts don't depend on each other.
 "$blood" build pressure.main -o "$app/Contents/MacOS/BloodPressure" &
@@ -24,7 +25,7 @@ swiftc -O -target $target -module-name PressureReload -emit-library \
 reload=$!
 swiftc -O -target $target -module-name PressureWidget -parse-as-library -application-extension \
     -Xlinker -e -Xlinker _NSExtensionMain \
-    -o "$widget/Contents/MacOS/PressureWidget" widget/Widget.swift &
+    -o "$widget/Contents/MacOS/PressureWidget" widget/Widget.swift widget/Ink.swift &
 extension=$!
 wait $main
 wait $reload
