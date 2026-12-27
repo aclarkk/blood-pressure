@@ -120,7 +120,9 @@ priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
 priv fn share(session: Session) needs { Kit } {
     let defaults = Kit.defaults(Kit.defaults_class())
     let value = session.to_shared()
-    if Kit.get_int(defaults, ns("session")) == value { return }
+    let minutes = session.picked_minutes()
+    if Kit.get_int(defaults, ns("session")) == value && Kit.get_int(defaults, ns("minutes")) == minutes { return }
+    Kit.set_int(defaults, minutes, ns("minutes"))
     Kit.set_int(defaults, value, ns("session"))
     let _ = Kit.flush(defaults)
     if Kit.find_class(c"PressureWidget") is .Some(widget) { Kit.reload_widget(widget) }

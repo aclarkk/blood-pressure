@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/widget.png" alt="The Blood Pressure widget: awake until 11:10 AM, with buttons for 15 minutes, 30 minutes, 1 hour, indefinitely and turn off" width="560">
+<img src="assets/widget.png" alt="The Blood Pressure widget: awake until 11:10 AM, with the 1 hour button lit red among 15 minutes, 30 minutes, indefinitely and turn off" width="560">
 
 # Blood Pressure
 
@@ -46,13 +46,14 @@ open "/Applications/Blood Pressure.app"
 ```
 
 **For the widget,** click the date in the menu bar, choose **Edit Widgets**, and search for Blood Pressure.
+The time you picked is lit red. Click it again to turn it off, or click another to start over with that one.
 
 **No drop?** Your menu bar is full and macOS hid it behind the notch. Quit another menu bar app, then hold
 Command and drag the drop to the right.
 
 ## Links
 
-The widget is only a set of links. Your scripts, Shortcuts and launchers get the same ones.
+Every widget button sends the app a link. Your scripts, Shortcuts and launchers get the same ones.
 
 ```sh
 open -g bloodpressure://on        # until you stop it
@@ -104,7 +105,7 @@ test "a battery dropping to the limit ends the session and says why" {
 | [`src/app.blood`](src/app.blood) | The drop, the menu and the timer |
 | [`src/cocoa.blood`](src/cocoa.blood) | AppKit, called straight from Blood |
 | [`src/main.blood`](src/main.blood) | The way in |
-| [`widget/`](widget) | Swift. WidgetKit takes nothing else |
+| [`widget/`](widget) | Swift. WidgetKit takes nothing else. Change `Press.swift` and you run `metadata.sh`, which needs full Xcode |
 
 ```sh
 blood test

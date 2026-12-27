@@ -208,3 +208,11 @@ pub fn Session.to_shared(s: Session) -> i64 {
         .Timed { end, .. } => end
     }
 }
+
+/// The length that was picked, so the widget can mark its button. 0 unless the session is timed.
+pub fn Session.picked_minutes(s: Session) -> i64 {
+    match s {
+        .Timed { minutes, .. } => minutes
+        _ => 0
+    }
+}

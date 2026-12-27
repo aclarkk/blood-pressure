@@ -117,6 +117,17 @@ test "links start and stop sessions and do nothing else" {
     }
 }
 
+test "the widget knows which length was picked" {
+    let m = Model {}
+    assert m.session.picked_minutes() == 0
+    m.start_timed(60, 1000)
+    assert m.session.picked_minutes() == 60
+    m.start_timed(15, 1000)
+    assert m.session.picked_minutes() == 15
+    m.start(.Forever)
+    assert m.session.picked_minutes() == 0
+}
+
 test "the widget sees one number" {
     assert Session.Off.to_shared() == 0
     assert Session.Forever.to_shared() == -1

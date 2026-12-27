@@ -9,7 +9,8 @@ enum Brand {
     static let red = Color(red: 0xdc / 255, green: 0x1f / 255, blue: 0x3a / 255)
     static let ink = Color(red: 0xf2 / 255, green: 0xf2 / 255, blue: 0xf2 / 255)
     static let quiet = Color(red: 0xa2 / 255, green: 0xa2 / 255, blue: 0xa2 / 255)
-    static let slab = Color(red: 0x26 / 255, green: 0x26 / 255, blue: 0x26 / 255)
+    // See-through, so lettering on it stays readable when macOS tints the widget to one colour.
+    static let slab = Color.white.opacity(0.12)
 }
 
 enum Face: String {
@@ -97,10 +98,10 @@ struct Lettering: View {
     }
 }
 
-/// A torn label that fills its space, with the lettering cut out so the ground shows through.
+/// A torn label that fills its space, with any lettering cut out so the ground shows through.
 struct Label: Shape {
-    let text: String
-    let size: CGFloat
+    var text = ""
+    var size: CGFloat = 14
 
     func path(in rect: CGRect) -> Path {
         let slab = torn(CGPath(rect: rect.insetBy(dx: 1, dy: 1), transform: nil), by: 0.8, step: 4)

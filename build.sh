@@ -16,6 +16,7 @@ cp Info.plist "$app/Contents/Info.plist"
 cp assets/icon.icns "$app/Contents/Resources/icon.icns"
 cp widget/Info.plist "$widget/Contents/Info.plist"
 cp widget/fonts/* "$widget/Contents/Resources/"
+cp -R widget/Metadata.appintents "$widget/Contents/Resources/"
 
 # The three parts don't depend on each other.
 "$blood" build pressure.main -o "$app/Contents/MacOS/BloodPressure" &
@@ -26,7 +27,7 @@ swiftc -O -target $target -module-name PressureReload -emit-library \
 reload=$!
 swiftc -O -target $target -module-name PressureWidget -parse-as-library -application-extension \
     -Xlinker -e -Xlinker _NSExtensionMain \
-    -o "$widget/Contents/MacOS/PressureWidget" widget/Widget.swift widget/Ink.swift &
+    -o "$widget/Contents/MacOS/PressureWidget" widget/Widget.swift widget/Ink.swift widget/Press.swift &
 extension=$!
 wait $main
 wait $reload

@@ -1,11 +1,12 @@
 // The Notification Center and desktop widget. WidgetKit only accepts SwiftUI, so this can't be
-// Blood. It decides nothing: it shows the session the app shared, and its buttons are links that
-// the app handles (see `Command.from_url` in src/logic.blood).
+// Blood. It decides nothing: it shows the session the app shared, and its buttons pass links to the
+// app (see Press.swift here and `Command.from_url` in src/logic.blood).
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-enum Session {
-    case off, forever, until(Date)
+enum Session: Equatable {
+    case off, forever, until(Date, minutes: Int)
 
     // Written by `share` in src/app.blood.
     static func current() -> Session {
@@ -14,10 +15,13 @@ enum Session {
         let shared = CFPreferencesCopyAppValue("session" as CFString, app) as? Int ?? 0
         if shared == -1 { return .forever }
         let end = Date(timeIntervalSinceReferenceDate: TimeInterval(shared))
-        return end > .now ? .until(end) : .off
+        let minutes = CFPreferencesCopyAppValue("minutes" as CFString, app) as? Int ?? 0
+        return end > .now ? .until(end, minutes: minutes) : .off
     }
 
     var isOn: Bool { if case .off = self { false } else { true } }
+    var isForever: Bool { if case .forever = self { true } else { false } }
+    func isTimed(_ length: Int) -> Bool { if case .until(_, length) = self { true } else { false } }
 }
 
 struct Entry: TimelineEntry {
@@ -35,12 +39,10 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let session = Session.current()
         var entries = [Entry(date: .now, session: session)]
-        if case .until(let end) = session { entries.append(Entry(date: end, session: .off)) }
+        if case .until(let end, _) = session { entries.append(Entry(date: end, session: .off)) }
         completion(Timeline(entries: entries, policy: .never))
     }
 }
-
-func link(_ command: String) -> URL { URL(string: "bloodpressure://\(command)")! }
 
 struct Status: View {
     let session: Session
@@ -69,7 +71,7 @@ struct Status: View {
         switch session {
         case .off: "click to stay up"
         case .forever: "until you stop it"
-        case .until(let end): "until \(end.formatted(date: .omitted, time: .shortened))"
+        case .until(let end, _): "until \(end.formatted(date: .omitted, time: .shortened))"
         }
     }
 }
@@ -79,13 +81,21 @@ struct Choice: View {
     let command: String
     let label: String
     var size: CGFloat = 14
-    var color = Brand.red
+    /// The running session came from this button, so it's lit and a click ends the session.
+    var picked = false
 
     var body: some View {
-        Link(destination: link(command)) {
-            Label(text: title, size: size).fill(color)
+        Button(intent: Press(picked ? "off" : command)) {
+            if picked {
+                Label(text: title, size: size).fill(Brand.red).widgetAccentable()
+            } else {
+                Label().fill(Brand.slab)
+                    .overlay { Lettering(text: title, face: .label, size: size).foregroundStyle(Brand.ink) }
+            }
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 
@@ -95,15 +105,16 @@ struct Choices: View {
     var body: some View {
         Grid(horizontalSpacing: 5, verticalSpacing: 5) {
             GridRow {
-                Choice(title: "15M", command: "15m", label: "15 minutes")
-                Choice(title: "30M", command: "30m", label: "30 minutes")
+                Choice(title: "15M", command: "15m", label: "15 minutes", picked: session.isTimed(15))
+                Choice(title: "30M", command: "30m", label: "30 minutes", picked: session.isTimed(30))
             }
             GridRow {
-                Choice(title: "1H", command: "1h", label: "1 hour")
-                Choice(title: "∞", command: "on", label: "Indefinitely", size: 28)
+                Choice(title: "1H", command: "1h", label: "1 hour", picked: session.isTimed(60))
+                Choice(title: "∞", command: "on", label: "Indefinitely", size: 28, picked: session.isForever)
             }
             GridRow {
-                Choice(title: "TURN OFF", command: "off", label: "Turn off", color: session.isOn ? Brand.ink : Brand.slab)
+                Choice(title: "TURN OFF", command: "off", label: "Turn off")
+                    .opacity(session.isOn ? 1 : 0.4)
                     .gridCellColumns(2)
             }
         }
@@ -112,14 +123,24 @@ struct Choices: View {
 
 struct PressureView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetContentMargins) private var margins
     let entry: Entry
 
     var body: some View {
-        HStack(spacing: 12) {
-            Status(session: entry.session)
-            if family == .systemMedium { Choices(session: entry.session) }
+        HStack(spacing: 0) {
+            // The margins are part of the button: a click outside one opens the app and closes the panel.
+            Button(intent: Press("toggle")) {
+                Status(session: entry.session)
+                    .padding(.init(top: margins.top, leading: margins.leading, bottom: margins.bottom, trailing: 12))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if family == .systemMedium {
+                Choices(session: entry.session)
+                    .padding(.init(top: margins.top, leading: 0, bottom: margins.bottom, trailing: margins.trailing))
+                    .frame(maxWidth: .infinity)
+            }
         }
-        .widgetURL(link("toggle"))
         .containerBackground(Brand.ground, for: .widget)
     }
 }
@@ -131,5 +152,6 @@ struct PressureWidget: Widget {
             .configurationDisplayName("Blood Pressure")
             .description("Keep this Mac awake.")
             .supportedFamilies([.systemSmall, .systemMedium])
+            .contentMarginsDisabled()
     }
 }
