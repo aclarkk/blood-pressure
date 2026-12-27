@@ -21,6 +21,7 @@ cp widget/fonts/* "$widget/Contents/Resources/"
 "$blood" build pressure.main -o "$app/Contents/MacOS/BloodPressure" &
 main=$!
 swiftc -O -target $target -module-name PressureReload -emit-library \
+    -Xlinker -install_name -Xlinker @executable_path/../Frameworks/libPressureWidget.dylib \
     -o "$app/Contents/Frameworks/libPressureWidget.dylib" widget/Reload.swift &
 reload=$!
 swiftc -O -target $target -module-name PressureWidget -parse-as-library -application-extension \

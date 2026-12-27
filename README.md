@@ -1,72 +1,123 @@
+<div align="center">
+
+<img src="assets/widget.png" alt="The Blood Pressure widget: awake until 11:10 AM, with buttons for 15 minutes, 30 minutes, 1 hour, indefinitely and turn off" width="560">
+
 # Blood Pressure
 
-A small menu bar app that keeps your Mac awake, written in [Blood](https://github.com/anomalyco/blood).
+**A stupidly simple way to keep your Mac awake.**
 
-- **Click** the drop to pick 15 minutes, 30 minutes, 1 hour, a custom time, or indefinitely.
-- **Right-click** (or Control-click) to turn it on or off straight away. A filled drop means awake.
-- **Allow Display to Sleep** keeps the Mac working with the screen off.
-- **Stop at 20% Battery** is on by default. A session you start below 20% keeps going, since you asked for it.
-- **Start at Login** opens the app when you log in. It never starts a session by itself.
-- **Widget** for Notification Center and the desktop, in small and medium.
+[Get started](#get-started) · [Links](#links) · [Limits](#limits) · [Code](#code)
 
-There's no Dock icon, network access, analytics or admin password.
+</div>
 
-## Install
+Your Mac wants to sleep. Your build isn't done. Click the drop.
 
-You need an Apple silicon Mac with macOS 15 or later, the Xcode Command Line Tools, and Blood 0.0.25.
+Blood Pressure is a menu bar app and a widget, written in [Blood](https://github.com/anomalyco/blood).
+It's under 1 MB. No Dock icon, no account, no analytics, no network code at all.
+
+> [!WARNING]
+> **Blood is early pre-alpha, and this is a v0.1 built on it.** Closing the lid still puts a MacBook to sleep.
+
+- **Pick a time.** 15 minutes, 30 minutes, 1 hour, or indefinitely. **Custom…** takes `45m`, `2h` or `1h 30m`.
+- **Or don't.** Right-click the drop to turn it on or off. Filled means awake.
+- **Let the screen sleep.** The Mac keeps working in the dark.
+- **Won't bleed you dry.** It stops at 20% battery. Start it below 20% and it keeps going, because you asked.
+- **Starts at login** if you want. It never turns itself on.
+- **Lets go when it dies.** macOS drops the hold the moment the app exits, even after a crash.
+
+## Get started
+
+You need an Apple silicon Mac on macOS 15 or later, and the Xcode Command Line Tools.
+
+Install Blood 0.0.25:
 
 ```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh &&
+  sh install.sh --version 0.0.25
+```
+
+Then build the app. It takes a few seconds.
+
+```sh
+git clone https://github.com/aclarkk/blood-pressure && cd blood-pressure
 ./build.sh
 cp -R "build/Blood Pressure.app" /Applications/
 open "/Applications/Blood Pressure.app"
 ```
 
-To add the widget, click the date in the menu bar, choose **Edit Widgets**, and search for Blood Pressure.
+**For the widget,** click the date in the menu bar, choose **Edit Widgets**, and search for Blood Pressure.
 
-If the drop doesn't show up, your menu bar is probably full and macOS has hidden it behind the notch.
-Quit another menu bar app, then hold Command and drag the drop to the right.
+**No drop?** Your menu bar is full and macOS hid it behind the notch. Quit another menu bar app, then hold
+Command and drag the drop to the right.
 
 ## Links
 
-Scripts, Shortcuts and launchers can control the app:
+The widget is only a set of links. Your scripts, Shortcuts and launchers get the same ones.
 
 ```sh
-open -g bloodpressure://on
-open -g bloodpressure://1h30m
+open -g bloodpressure://on        # until you stop it
+open -g bloodpressure://1h30m     # or 45m, or 2h
 open -g bloodpressure://toggle
 open -g bloodpressure://off
 ```
 
+Keep the Mac up for one long job, then let it rest:
+
+```sh
+open -g bloodpressure://on; make everything; open -g bloodpressure://off
+```
+
 ## Limits
 
-- **Closing the lid still puts a MacBook to sleep.** Preventing that needs admin rights and can overheat
-  a Mac in a bag. If you need it, [Cocaine](https://github.com/Jawkx/cocaine) does it, also in Blood.
-- Triggers, schedules and mouse movement are left out on purpose.
-  [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) has them all.
+- **The lid wins.** Staying awake with it closed needs admin rights, and cooks a Mac in a bag.
+  [Cocaine](https://github.com/Jawkx/cocaine) does it, also in Blood.
+- **No triggers, no schedules, no fake mouse movement.**
+  [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) has all of that, and it's free.
+- **No download yet.** You build it yourself.
+
+## Security
+
+- The app never asks for a password and runs no other programs.
+- It stores two settings and the current session in its own preferences. Nothing leaves your Mac.
+- The widget is sandboxed. It can read those preferences and can't write them.
+- Any app or web page can open a `bloodpressure://` link. The worst one can do is start or stop a session.
 
 ## Code
 
+Every decision is a plain function with no system calls, so the tests need no Mac APIs and no waiting:
+
+```rust
+test "a battery dropping to the limit ends the session and says why" {
+    let m = Model {}
+    m.start(.Forever)
+    m.tick(0, draining(21))
+    assert m.is_on()
+    m.tick(30, draining(20))
+    assert m.session == .Off && m.note == .LowBattery
+}
+```
+
 | File | What it does |
 |---|---|
-| `src/logic.blood` | Every decision, with no system calls. Tested in `src/logic_tests.blood` |
-| `src/power.blood` | IOKit power assertions and battery level |
-| `src/app.blood` | Menu bar item, menu and timer |
-| `src/cocoa.blood` | Bindings to AppKit and Foundation |
-| `src/main.blood` | Entry point and callbacks |
-| `widget/` | The widget, in Swift because WidgetKit only accepts SwiftUI |
+| [`src/logic.blood`](src/logic.blood) | Every decision. Tested in [`logic_tests.blood`](src/logic_tests.blood) |
+| [`src/power.blood`](src/power.blood) | IOKit power assertions and battery level |
+| [`src/app.blood`](src/app.blood) | The drop, the menu and the timer |
+| [`src/cocoa.blood`](src/cocoa.blood) | AppKit, called straight from Blood |
+| [`src/main.blood`](src/main.blood) | The way in |
+| [`widget/`](widget) | Swift. WidgetKit takes nothing else |
 
 ```sh
 blood test
 blood check src/main.blood
 ```
 
-A bare `blood check` or `blood lint` reports seven refusals in Blood's own `objc` package. That is a
-[known issue](https://github.com/anomalyco/blood/blob/dev/pkg/objc/README.md) with helpers this app doesn't use.
+Name the file for `blood check`. On its own it also reports seven refusals in Blood's `objc` package, a
+[known issue](https://github.com/anomalyco/blood/blob/dev/pkg/objc/README.md) in helpers this app doesn't use.
 
-To sign a build for other people, set `SIGN_ID` to your Developer ID and then notarize the app.
+To sign a build for other people, set `SIGN_ID` to your Developer ID, then notarize the app.
 
 ## License
 
-[MIT](LICENSE). The widget borrows the look of [blood-lang.org](https://blood-lang.org) and its fonts, Anton
-and OpenMono, which are under the SIL Open Font License (see `widget/fonts`). This is an independent
-project, not made or endorsed by the Blood team.
+[MIT](LICENSE). The widget's fonts, Anton and OpenMono, are under the
+[SIL Open Font License](widget/fonts). The look is borrowed from [blood-lang.org](https://blood-lang.org)
+with love. This is an independent project, not made or endorsed by the Blood team.
