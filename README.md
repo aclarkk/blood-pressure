@@ -27,9 +27,27 @@ It's under 1 MB. No Dock icon, no account, no analytics, no network code at all.
 
 ## Get started
 
-You need an Apple silicon Mac on macOS 15 or later, and the Xcode Command Line Tools.
+You need an Apple silicon Mac on macOS 15 or later.
 
-Install Blood 0.0.25:
+### Download the beta
+
+1. Get the zip from [Releases](https://github.com/aclarkk/blood-pressure/releases) and unzip it.
+2. Drag **Blood Pressure** to Applications.
+3. Open it. macOS will block it, because the beta isn't notarized by Apple.
+4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+Or skip steps 3 and 4 by clearing the download flag yourself:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Blood Pressure.app"
+open "/Applications/Blood Pressure.app"
+```
+
+Don't trust a stranger's binary? Good. Read the code and build it.
+
+### Build it
+
+You also need the Xcode Command Line Tools. Install Blood 0.0.25:
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh &&
@@ -44,6 +62,8 @@ git clone https://github.com/aclarkk/blood-pressure && cd blood-pressure
 cp -R "build/Blood Pressure.app" /Applications/
 open "/Applications/Blood Pressure.app"
 ```
+
+### Then
 
 **For the widget,** click the date in the menu bar, choose **Edit Widgets**, and search for Blood Pressure.
 The time you picked is lit red. Click it again to turn it off, or click another to start over with that one.
@@ -74,7 +94,8 @@ open -g bloodpressure://on; make everything; open -g bloodpressure://off
   [Cocaine](https://github.com/Jawkx/cocaine) does it, also in Blood.
 - **No triggers, no schedules, no fake mouse movement.**
   [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) has all of that, and it's free.
-- **No download yet.** You build it yourself.
+- **Not notarized yet.** macOS blocks the download until you allow it. The widget hasn't been tried on many Macs,
+  so [tell us](https://github.com/aclarkk/blood-pressure/issues) if it doesn't show up.
 
 ## Security
 
