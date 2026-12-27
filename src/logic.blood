@@ -1,0 +1,212 @@
+/// What the app decides, with no AppKit or IOKit in sight. Times are whole seconds on the wall
+/// clock, so a one-hour session ends when the clock says so even if the Mac slept in between.
+namespace pressure
+
+@derive(Copy, Eq, Show)
+pub enum Session {
+    Off
+    Forever
+    Timed { minutes: i64, end: i64 }
+}
+
+/// Why the last session ended, when it wasn't the user's doing.
+@derive(Copy, Eq, Show)
+pub enum Note { Nothing, LowBattery, Refused }
+
+/// The power assertion the Mac should be holding.
+@derive(Copy, Eq, Show)
+pub enum Hold { Nothing, System, Display }
+
+/// `percent` is 100 on a Mac with no battery.
+@derive(Copy, Eq, Show)
+pub struct Battery { pub draining: bool, pub percent: i64 }
+
+@derive(Copy, Eq, Show)
+pub struct Model {
+    pub session: Session = Session.Off
+    pub note: Note = Note.Nothing
+    /// Set once the battery has been seen healthy. A session started on an already low battery
+    /// is the user's explicit choice, so only a later drop may end it.
+    pub battery_armed: bool = false
+    pub allow_display_sleep: bool = false
+    pub stop_on_low_battery: bool = true
+}
+
+pub const LOW_BATTERY: i64 = 20
+pub const MAX_MINUTES: i64 = 10080
+/// How often a running session looks at the battery.
+pub const CHECK_SECONDS: i64 = 30
+
+pub fn presets() -> Vec<i64> { [15, 30, 60, 120, 240, 480] }
+
+pub fn Model.is_on(m: Model) -> bool { !(m.session is .Off) }
+
+pub fn Model.start(mut m: Model, session: Session) {
+    m.session = session
+    m.note = .Nothing
+    m.battery_armed = false
+}
+
+pub fn Model.start_timed(mut m: Model, minutes: i64, now: i64) {
+    m.start(.Timed { minutes, end: now + minutes * 60 })
+}
+
+pub fn Model.stop(mut m: Model, note: Note) {
+    m.session = .Off
+    m.note = note
+}
+
+/// Ends the session if its time is up or the battery has run low.
+pub fn Model.tick(mut m: Model, now: i64, battery: Battery) {
+    if !m.is_on() { return }
+    if m.session is .Timed { end, .. } {
+        if now >= end {
+            m.stop(.Nothing)
+            return
+        }
+    }
+    let low = battery.draining && battery.percent <= LOW_BATTERY
+    if !low {
+        m.battery_armed = true
+    } else if m.battery_armed && m.stop_on_low_battery {
+        m.stop(.LowBattery)
+    }
+}
+
+pub fn Model.hold(m: Model) -> Hold {
+    if !m.is_on() { return .Nothing }
+    if m.allow_display_sleep { .System } else { .Display }
+}
+
+/// Seconds until `tick` is next worth calling, or `None` when nothing is running.
+pub fn Model.next_check(m: Model, now: i64) -> Option<i64> {
+    match m.session {
+        .Off => .None
+        .Forever => .Some(CHECK_SECONDS)
+        .Timed { end, .. } => .Some(std.num.clamp(end - now, 1, CHECK_SECONDS))
+    }
+}
+
+/// "1h 5m", rounding up so that a running session never says "0m".
+pub fn duration_text(seconds: i64) -> str {
+    let total = std.num.max((seconds + 59) / 60, 1)
+    let hours = total / 60
+    let minutes = total % 60
+    if hours == 0 { return "${minutes}m" }
+    if minutes == 0 { return "${hours}h" }
+    "${hours}h ${minutes}m"
+}
+
+pub fn preset_title(minutes: i64) -> str {
+    if minutes < 60 { return "$minutes Minutes" }
+    let hours = minutes / 60
+    if hours == 1 { "1 Hour" } else { "$hours Hours" }
+}
+
+/// Reads "45", "45m", "2h" or "1h 30m" as minutes. A bare number is minutes. `None` for anything
+/// else, for zero, and for more than a week.
+pub fn parse_minutes(text: str) -> Option<i64> {
+    let total: i64 = 0
+    let number: i64 = 0
+    let has_number = false
+    let seen_hours = false
+    let seen_minutes = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= '0' && b <= '9' {
+            if seen_minutes { return .None }
+            number = number * 10 + (b - '0').to_i64()
+            has_number = true
+            if number > MAX_MINUTES { return .None }
+        } else if b == 'h' || b == 'H' {
+            if !has_number || seen_hours { return .None }
+            total = number * 60
+            number = 0
+            has_number = false
+            seen_hours = true
+        } else if b == 'm' || b == 'M' {
+            if !has_number { return .None }
+            total += number
+            number = 0
+            has_number = false
+            seen_minutes = true
+        } else if b != ' ' || has_number && i + 1 < text.len() && is_digit(text.byte(i + 1)) {
+            return .None
+        }
+    }
+    if has_number { total += number }
+    if total < 1 || total > MAX_MINUTES { .None } else { .Some(total) }
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// What a menu item does. Each travels through AppKit as the item's integer tag; presets use
+/// their minutes, so every other command is zero or below.
+@derive(Copy, Eq, Show)
+pub enum Command {
+    Forever
+    Timed { minutes: i64 }
+    Stop
+    Toggle
+    Custom
+    ToggleDisplaySleep
+    ToggleLowBattery
+    ToggleLogin
+    Quit
+}
+
+pub fn Command.to_tag(c: Command) -> i64 {
+    match c {
+        .Timed { minutes } => minutes
+        .Forever => 0
+        .Stop => -1
+        .Custom => -2
+        .ToggleDisplaySleep => -3
+        .ToggleLowBattery => -4
+        .ToggleLogin => -5
+        .Quit => -6
+        .Toggle => -7
+    }
+}
+
+pub fn Command.from_tag(tag: i64) -> Option<Command> {
+    if tag > 0 { return .Some(.Timed { minutes: tag }) }
+    match tag {
+        0 => .Some(.Forever)
+        -1 => .Some(.Stop)
+        -2 => .Some(.Custom)
+        -3 => .Some(.ToggleDisplaySleep)
+        -4 => .Some(.ToggleLowBattery)
+        -5 => .Some(.ToggleLogin)
+        -6 => .Some(.Quit)
+        -7 => .Some(.Toggle)
+        _ => .None
+    }
+}
+
+/// Reads `bloodpressure://on`, `off`, `toggle`, or a duration such as `bloodpressure://1h30m`.
+/// The widget and scripts use these. Any web page can link to one too, so they only start and
+/// stop sessions.
+pub fn Command.from_url(url: str) -> Option<Command> {
+    let scheme = "bloodpressure://"
+    if !url.starts_with(scheme) { return .None }
+    let end = if url.ends_with("/") && url.len() > scheme.len() { url.len() - 1 } else { url.len() }
+    let word: view str = url[scheme.len()..end]
+    if word == "on" { return .Some(.Forever) }
+    if word == "off" { return .Some(.Stop) }
+    if word == "toggle" { return .Some(.Toggle) }
+    match parse_minutes(word) {
+        .Some(minutes) => .Some(.Timed { minutes })
+        .None => .None
+    }
+}
+
+/// The session as one number, for the widget: 0 is off, -1 is indefinite, and anything else is
+/// the end time in seconds since 2001.
+pub fn Session.to_shared(s: Session) -> i64 {
+    match s {
+        .Off => 0
+        .Forever => -1
+        .Timed { end, .. } => end
+    }
+}

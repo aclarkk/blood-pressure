@@ -1,0 +1,56 @@
+/// Power assertions and battery state, straight from IOKit. macOS drops a process's assertions
+/// when it exits, so a crash can't leave the Mac stuck awake.
+namespace pressure
+
+pub extern service PowerKit {
+    fn create(kind: Obj, level: u32, name: Obj, mut id: u32) -> i32 = "IOPMAssertionCreateWithName"
+    fn release_assertion(id: u32) -> i32 = "IOPMAssertionRelease"
+    fn copy_info() -> Option<Obj> = "IOPSCopyPowerSourcesInfo"
+    fn copy_list(info: Obj) -> Option<Obj> = "IOPSCopyPowerSourcesList"
+    fn describe(info: Obj, source: Obj) -> Option<Obj> = "IOPSGetPowerSourceDescription"
+    fn cf_release(obj: Obj) = "CFRelease"
+    @objc("count") fn count(array: Obj) -> u64
+    @objc("objectAtIndex:") fn at(array: Obj, index: u64) -> Obj
+    @objc("objectForKey:") fn lookup(dictionary: Obj, key: Obj) -> Option<Obj>
+    @objc("isEqual:") fn is_equal(a: Obj, b: Obj) -> bool
+    @objc("integerValue") fn integer(number: Obj) -> i64
+}
+
+/// Takes the assertion for `hold`. `None` if the system refused it, or for `Hold.Nothing`.
+pub fn take_assertion(hold: Hold) -> Option<u32> needs { Kit, PowerKit } {
+    let kind = match hold {
+        .Nothing => return .None
+        .System => "PreventUserIdleSystemSleep"
+        .Display => "PreventUserIdleDisplaySleep"
+    }
+    let level_on: u32 = 255
+    let id: u32 = 0
+    let status = PowerKit.create(ns(kind), level_on, ns("Blood Pressure is keeping this Mac awake"), mut id)
+    if status == 0 { .Some(id) } else { .None }
+}
+
+/// The internal battery; a desktop Mac reads as full and plugged in.
+pub fn read_battery() -> Battery needs { Kit, PowerKit } {
+    let none = Battery { draining: false, percent: 100 }
+    let .Some(info) = PowerKit.copy_info() else { return none }
+    defer PowerKit.cf_release(info)
+    let .Some(list) = PowerKit.copy_list(info) else { return none }
+    defer PowerKit.cf_release(list)
+    for i in 0..PowerKit.count(list) {
+        if PowerKit.describe(info, PowerKit.at(list, i)) is .Some(source) && has(source, "Type", "InternalBattery") {
+            let .Some(percent) = PowerKit.lookup(source, ns("Current Capacity")) else { return none }
+            return Battery {
+                draining: has(source, "Power Source State", "Battery Power")
+                percent: PowerKit.integer(percent)
+            }
+        }
+    }
+    none
+}
+
+priv fn has(source: Obj, key: str, value: str) -> bool needs { Kit, PowerKit } {
+    match PowerKit.lookup(source, ns(key)) {
+        .Some(found) => PowerKit.is_equal(found, ns(value))
+        .None => false
+    }
+}

@@ -1,0 +1,150 @@
+/// The slice of AppKit, Foundation and ServiceManagement the app calls. Every selector and class
+/// here must also be listed in `package.blood`.
+namespace pressure
+
+/// An Objective-C object or class, borrowed. Everything the app keeps is either never released
+/// (the status item, the menu, the controller) or owned by the run loop (the timer).
+@derive(Copy, Eq)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+
+pub extern service Kit {
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName"
+    fn new_class(superclass: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
+    fn add_method(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_method_2(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn register_class(class: Obj) = "objc_registerClassPair"
+    fn new_instance(class: Obj, extra: u64) -> Obj = "class_createInstance"
+    fn instance_bytes(obj: Obj) -> std.ffi.MutPtr<u8> = "object_getIndexedIvars"
+    fn find_class(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
+    fn load_library(path: std.ffi.CStr, mode: i32) -> Option<Obj> = "dlopen"
+    fn now() -> f64 = "CFAbsoluteTimeGetCurrent"
+
+    @objc_class("NSAlert") fn alert_class() -> Obj
+    @objc_class("NSApplication") fn app_class() -> Obj
+    @objc_class("NSDate") fn date_class() -> Obj
+    @objc_class("NSDateFormatter") fn formatter_class() -> Obj
+    @objc_class("NSImage") fn image_class() -> Obj
+    @objc_class("NSMenu") fn menu_class() -> Obj
+    @objc_class("NSMenuItem") fn item_class() -> Obj
+    @objc_class("NSObject") fn object_class() -> Obj
+    @objc_class("NSRunLoop") fn run_loop_class() -> Obj
+    @objc_class("NSStatusBar") fn status_bar_class() -> Obj
+    @objc_class("NSString") fn string_class() -> Obj
+    @objc_class("NSTextField") fn text_field_class() -> Obj
+    @objc_class("NSTimer") fn timer_class() -> Obj
+    @objc_class("NSUserDefaults") fn defaults_class() -> Obj
+    @objc_class("SMAppService") fn app_service_class() -> Obj
+
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    @objc("init") fn init(obj: Obj) -> Obj
+    @objc("retain") fn retain(obj: Obj) -> Obj
+    @objc("release") fn release(obj: Obj)
+    @objc("stringWithUTF8String:") fn string(class: Obj, text: std.ffi.CStr) -> Obj
+    @objc("UTF8String") fn utf8(string: Obj) -> Option<str>
+
+    @objc("dateWithTimeIntervalSinceReferenceDate:") fn date(class: Obj, seconds: f64) -> Obj
+    @objc("localizedStringFromDate:dateStyle:timeStyle:")
+    fn date_text(class: Obj, date: Obj, date_style: u64, time_style: u64) -> Obj
+
+    @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
+    @objc("boolForKey:") fn get_bool(defaults: Obj, key: Obj) -> bool
+    @objc("integerForKey:") fn get_int(defaults: Obj, key: Obj) -> i64
+    @objc("setInteger:forKey:") fn set_int(defaults: Obj, value: i64, key: Obj)
+    @objc("synchronize") fn flush(defaults: Obj) -> bool
+    @objc("setBool:forKey:") fn set_bool(defaults: Obj, value: bool, key: Obj)
+
+    @objc("timerWithTimeInterval:target:selector:userInfo:repeats:")
+    fn timer(class: Obj, seconds: f64, target: Obj, action: Sel, info: Option<Obj>, repeats: bool) -> Obj
+    @objc("setTolerance:") fn set_tolerance(timer: Obj, seconds: f64)
+    @objc("invalidate") fn invalidate(timer: Obj)
+    @objc("mainRunLoop") fn main_run_loop(class: Obj) -> Obj
+    @objc("addTimer:forMode:") fn add_timer(run_loop: Obj, timer: Obj, mode: Obj)
+
+    @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
+    @objc("setActivationPolicy:") fn set_activation_policy(app: Obj, policy: i64) -> bool
+    @objc("activateIgnoringOtherApps:") fn activate(app: Obj, ignoring_others: bool)
+    @objc("run") fn run(app: Obj)
+    @objc("terminate:") fn terminate(app: Obj, sender: Option<Obj>)
+    @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
+    @objc("type") fn event_type(event: Obj) -> u64
+    @objc("modifierFlags") fn event_modifiers(event: Obj) -> u64
+
+    @objc("systemStatusBar") fn status_bar(class: Obj) -> Obj
+    @objc("statusItemWithLength:") fn status_item(bar: Obj, length: f64) -> Obj
+    @objc("button") fn status_button(item: Obj) -> Option<Obj>
+    @objc("sendActionOn:") fn send_action_on(button: Obj, events: u64) -> i64
+    @objc("performClick:") fn perform_click(button: Obj, sender: Option<Obj>)
+    @objc("setImage:") fn set_image(button: Obj, image: Option<Obj>)
+    @objc("setToolTip:") fn set_tooltip(button: Obj, text: Obj)
+    @objc("imageWithSystemSymbolName:accessibilityDescription:")
+    fn symbol(class: Obj, name: Obj, description: Obj) -> Option<Obj>
+
+    @objc("setMenu:") fn set_menu(item: Obj, menu: Option<Obj>)
+    @objc("setDelegate:") fn set_delegate(owner: Obj, delegate: Obj)
+    @objc("setAutoenablesItems:") fn set_autoenables(menu: Obj, automatic: bool)
+    @objc("removeAllItems") fn remove_all_items(menu: Obj)
+    @objc("addItem:") fn add_item(menu: Obj, item: Obj)
+    @objc("addItemWithTitle:action:keyEquivalent:")
+    fn add_titled(menu: Obj, title: Obj, action: Sel, key: Obj) -> Obj
+    @objc("separatorItem") fn separator(class: Obj) -> Obj
+    @objc("setTarget:") fn set_target(control: Obj, target: Obj)
+    @objc("setAction:") fn set_action(control: Obj, action: Sel)
+    @objc("setEnabled:") fn set_enabled(item: Obj, enabled: bool)
+    @objc("setState:") fn set_state(item: Obj, state: i64)
+    @objc("setTag:") fn set_tag(item: Obj, tag: i64)
+    @objc("tag") fn tag(item: Obj) -> i64
+
+    @objc("setMessageText:") fn alert_title(alert: Obj, text: Obj)
+    @objc("setInformativeText:") fn alert_details(alert: Obj, text: Obj)
+    @objc("addButtonWithTitle:") fn alert_button(alert: Obj, title: Obj) -> Obj
+    @objc("setAccessoryView:") fn alert_view(alert: Obj, view: Obj)
+    @objc("window") fn alert_window(alert: Obj) -> Obj
+    @objc("setInitialFirstResponder:") fn set_first_responder(window: Obj, view: Obj)
+    @objc("runModal") fn alert_run(alert: Obj) -> i64
+    @objc("initWithFrame:") fn init_frame(view: Obj, move frame: objc.CgRect) -> Obj
+    @objc("setStringValue:") fn set_text(field: Obj, text: Obj)
+    @objc("setPlaceholderString:") fn set_placeholder(field: Obj, text: Obj)
+    @objc("stringValue") fn text(field: Obj) -> Obj
+
+    @objc("mainAppService") fn main_app_service(class: Obj) -> Obj
+    @objc("status") fn service_status(service: Obj) -> i64
+    @objc("registerAndReturnError:") fn service_register(service: Obj, mut error: Option<Obj>) -> bool
+    @objc("unregisterAndReturnError:") fn service_unregister(service: Obj, mut error: Option<Obj>) -> bool
+    @objc("openSystemSettingsLoginItems") fn open_login_settings(class: Obj)
+
+    @objc("firstObject") fn first(array: Obj) -> Option<Obj>
+    @objc("absoluteString") fn url_text(url: Obj) -> Obj
+    /// `+[PressureWidget reload]`, from `widget/Reload.swift`.
+    @objc("reload") fn reload_widget(class: Obj)
+
+    @c_symbol("pressure_launch") fn launch_fn() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
+    @c_symbol("pressure_clicked") fn clicked_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_chosen") fn chosen_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_menu_opening") fn menu_opening_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_open_urls") fn open_urls_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
+    @c_symbol("pressure_quitting") fn quitting_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_timer_fired") fn timer_fired_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+}
+
+/// An autoreleased `NSString`. Text with a NUL in it, which the app never makes, comes out empty.
+pub fn ns(text: str) -> Obj needs { Kit } {
+    provide { std.mem.Arena } {
+        try { Kit.string(Kit.string_class(), std.ffi.CStr.from_str(text)?) } catch {
+            std.Malformed { .. } => Kit.string(Kit.string_class(), c"")
+        }
+    }
+}
+
+pub fn shared_app() -> Obj needs { Kit } { Kit.shared_app(Kit.app_class()) }
+
+/// Whole seconds since 2001, the epoch `NSDate` uses.
+pub fn now() -> i64 needs { Kit } { Kit.now().to_i64() }
+
+/// "3:45 PM", in the user's own format.
+pub fn clock_text(at: i64) -> str needs { Kit } {
+    let short: u64 = 1
+    Kit.utf8(Kit.date_text(Kit.formatter_class(), Kit.date(Kit.date_class(), at.to_f64()), 0, short)) ?? ""
+}

@@ -1,0 +1,125 @@
+namespace pressure
+
+priv const PLUGGED_IN: Battery = Battery { draining: false, percent: 10 }
+
+priv fn draining(percent: i64) -> Battery { Battery { draining: true, percent } }
+
+test "a timed session ends on time and not before" {
+    let m = Model {}
+    m.start_timed(15, 1000)
+    m.tick(1899, PLUGGED_IN)
+    assert m.is_on()
+    m.tick(1900, PLUGGED_IN)
+    assert m.session == .Off && m.note == .Nothing
+}
+
+test "an indefinite session outlives any clock" {
+    let m = Model {}
+    m.start(.Forever)
+    m.tick(9_000_000_000, PLUGGED_IN)
+    assert m.is_on()
+}
+
+test "a battery dropping to the limit ends the session and says why" {
+    let m = Model {}
+    m.start(.Forever)
+    m.tick(0, draining(21))
+    assert m.is_on()
+    m.tick(30, draining(20))
+    assert m.session == .Off && m.note == .LowBattery
+    m.start(.Forever)
+    assert m.note == .Nothing
+}
+
+test "a session started on a low battery runs until the battery recovers and drops again" {
+    let m = Model {}
+    m.start(.Forever)
+    m.tick(0, draining(12))
+    assert m.is_on()
+    m.tick(30, PLUGGED_IN)
+    m.tick(60, draining(12))
+    assert !m.is_on()
+}
+
+test "the low battery stop can be turned off" {
+    let m = Model { stop_on_low_battery: false }
+    m.start(.Forever)
+    m.tick(0, draining(80))
+    m.tick(30, draining(3))
+    assert m.is_on()
+}
+
+test "the assertion follows the session and the display setting" {
+    let m = Model {}
+    assert m.hold() == .Nothing
+    m.start(.Forever)
+    assert m.hold() == .Display
+    m.allow_display_sleep = true
+    assert m.hold() == .System
+    m.stop(.Nothing)
+    assert m.hold() == .Nothing
+}
+
+test "checks happen every 30 seconds and exactly at the end" {
+    let m = Model {}
+    assert m.next_check(0) is .None
+    m.start_timed(1, 0)
+    assert m.next_check(0) == .Some(30)
+    assert m.next_check(48) == .Some(12)
+    assert m.next_check(500) == .Some(1)
+    m.start(.Forever)
+    assert m.next_check(0) == .Some(30)
+}
+
+test "durations round up to whole minutes" {
+    assert duration_text(1) == "1m"
+    assert duration_text(60) == "1m"
+    assert duration_text(61) == "2m"
+    assert duration_text(3600) == "1h"
+    assert duration_text(3601) == "1h 1m"
+    assert duration_text(0) == "1m"
+}
+
+test "preset titles" {
+    assert preset_title(15) == "15 Minutes"
+    assert preset_title(60) == "1 Hour"
+    assert preset_title(480) == "8 Hours"
+}
+
+test "custom durations people type" {
+    assert parse_minutes("45") == .Some(45)
+    assert parse_minutes(" 45m ") == .Some(45)
+    assert parse_minutes("45 m") == .Some(45)
+    assert parse_minutes("2h") == .Some(120)
+    assert parse_minutes("1h30m") == .Some(90)
+    assert parse_minutes("1H 30") == .Some(90)
+    assert parse_minutes("168h") == .Some(10080)
+}
+
+test "custom durations that make no sense" {
+    for text in ["", " ", "0", "0h", "h", "m", "abc", "-5", "1.5h", "4 5", "30m1h", "1h2h", "5m5m", "169h", "10081", "99999999999999999999999"] {
+        assert parse_minutes(text) is .None
+    }
+}
+
+test "every command survives the trip through a menu tag" {
+    let all: Vec<Command> = [.Forever, .Timed { minutes: 15 }, .Stop, .Toggle, .Custom, .ToggleDisplaySleep, .ToggleLowBattery, .ToggleLogin, .Quit]
+    for c in all { assert Command.from_tag(c.to_tag()) == .Some(c) }
+    assert Command.from_tag(-99) is .None
+}
+
+test "links start and stop sessions and do nothing else" {
+    assert Command.from_url("bloodpressure://on") == .Some(.Forever)
+    assert Command.from_url("bloodpressure://off/") == .Some(.Stop)
+    assert Command.from_url("bloodpressure://toggle") == .Some(.Toggle)
+    assert Command.from_url("bloodpressure://1h30m") == .Some(.Timed { minutes: 90 })
+    for url in ["", "bloodpressure:", "bloodpressure://", "bloodpressure:///", "bloodpressure://quit", "bloodpressure://-6", "https://on"] {
+        assert Command.from_url(url) is .None
+    }
+}
+
+test "the widget sees one number" {
+    assert Session.Off.to_shared() == 0
+    assert Session.Forever.to_shared() == -1
+    assert (Session.Timed { minutes: 1, end: 60 }).to_shared() == 60
+}

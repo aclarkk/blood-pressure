@@ -1,0 +1,57 @@
+/// Blood Pressure: a menu bar app that keeps a Mac awake. This file is the way in: the program,
+/// and the C functions AppKit calls, each of which wires up services and hands over to `app.blood`.
+namespace pressure
+
+@c_fn("pressure_launch")
+pub fn on_launch(_ctx: Option<std.ffi.Ptr<u8>>) {
+    provide { Kit, PowerKit, std.Unsafe } {
+        launch()
+        Kit.run(shared_app())
+    }
+}
+
+@c_fn("pressure_clicked")
+pub fn on_clicked(this: Obj, _cmd: Sel, _button: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { clicked(this) }
+}
+
+@c_fn("pressure_chosen")
+pub fn on_chosen(this: Obj, _cmd: Sel, item: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { chosen(this, item) }
+}
+
+@c_fn("pressure_menu_opening")
+pub fn on_menu_opening(this: Obj, _cmd: Sel, _menu: Obj) {
+    provide { Kit, std.Unsafe } { fill_menu(this) }
+}
+
+@c_fn("pressure_open_urls")
+pub fn on_open_urls(this: Obj, _cmd: Sel, _app: Obj, urls: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { open_urls(this, urls) }
+}
+
+@c_fn("pressure_quitting")
+pub fn on_quitting(this: Obj, _cmd: Sel, _note: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { perform(this, .Stop) }
+}
+
+@c_fn("pressure_timer_fired")
+pub fn on_timer_fired(this: Obj, _cmd: Sel, _timer: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { timer_fired(this) }
+}
+
+/// The exception guard does two jobs: it reports an Objective-C exception instead of crashing, and
+/// it makes the compiler mark the binary as Objective-C, without which no selector resolves.
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Kit, objc.TryRuntime, objc.Runtime } {
+        try {
+            objc.try_c_fn(Kit.launch_fn(), 0)?
+            0
+        } catch {
+            objc.Exception { name, reason } => {
+                std.sys.Stdio.eprintln("Blood Pressure: $name: $reason")
+                1
+            }
+        }
+    }
+}
