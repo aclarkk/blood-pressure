@@ -49,11 +49,8 @@ struct Status: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Drop()
-                .fill(session.isOn ? Brand.red : Brand.quiet)
-                .frame(width: 27, height: 38)
-                .accessibilityHidden(true)
-                .widgetAccentable()
+            Mark(isOn: session.isOn)
+                .frame(height: 46)
             Spacer(minLength: 0)
             Lettering(text: session.isOn ? "AWAKE" : "OFF", face: .display, size: 40, tear: 0.35)
                 .foregroundStyle(session.isOn ? Brand.red : Brand.quiet)

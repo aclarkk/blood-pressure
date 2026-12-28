@@ -3,6 +3,7 @@
 // in the process that displays the widget.
 import CoreText
 import SwiftUI
+import WidgetKit
 
 enum Brand {
     static let ground = Color(red: 0x0a / 255, green: 0x0a / 255, blue: 0x0a / 255)
@@ -112,22 +113,43 @@ struct Label: Shape {
     }
 }
 
-/// The app's mark: a drop with a pulse cut through it.
+/// The app's mark, a drop with a heartbeat on it. Both halves are drawn on a 412 by 574 grid, as in
+/// assets/icon.svg.
+struct Mark: View {
+    let isOn: Bool
+
+    var body: some View {
+        Drop()
+            .fill(isOn ? Brand.red : Brand.quiet)
+            .widgetAccentable()
+            .overlay { Pulse().fill(isOn ? Brand.ink : Brand.ground) }
+            .aspectRatio(412 / 574, contentMode: .fit)
+            .accessibilityHidden(true)
+    }
+}
+
+private func fromGrid(_ path: CGPath, to rect: CGRect) -> Path {
+    let scale = min(rect.width / 412, rect.height / 574)
+    return Path(path).applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
+}
+
 struct Drop: Shape {
     func path(in rect: CGRect) -> Path {
-        // Drawn on a 412 by 574 grid, as in assets/icon.svg.
         let drop = CGMutablePath()
         drop.move(to: CGPoint(x: 206, y: 0))
         drop.addCurve(to: CGPoint(x: 0, y: 368), control1: CGPoint(x: 206, y: 0), control2: CGPoint(x: 0, y: 238))
         drop.addArc(center: CGPoint(x: 206, y: 368), radius: 206, startAngle: .pi, endAngle: 0, clockwise: true)
         drop.addCurve(to: CGPoint(x: 206, y: 0), control1: CGPoint(x: 412, y: 238), control2: CGPoint(x: 206, y: 0))
         drop.closeSubpath()
-        let pulse = CGMutablePath()
-        pulse.addLines(between: [(-20, 376), (138, 376), (176, 290), (234, 462), (272, 376), (432, 376)].map { CGPoint(x: $0.0, y: $0.1) })
-        let cut = pulse.copy(strokingWithWidth: 38, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
-        let scale = min(rect.width / 412, rect.height / 574)
-        var fit = CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale)
-        let whole = drop.subtracting(cut)
-        return Path(whole.copy(using: &fit) ?? whole)
+        return fromGrid(drop, to: rect)
+    }
+}
+
+struct Pulse: Shape {
+    func path(in rect: CGRect) -> Path {
+        let line = CGMutablePath()
+        line.addLines(between: [(58, 384), (120, 384), (156, 300), (200, 470), (246, 276), (288, 440), (308, 384), (354, 384)]
+            .map { CGPoint(x: $0.0, y: $0.1) })
+        return fromGrid(line.copy(strokingWithWidth: 30, lineCap: .round, lineJoin: .round, miterLimit: 10), to: rect)
     }
 }
