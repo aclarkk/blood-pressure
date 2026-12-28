@@ -1,41 +1,49 @@
 namespace pressure
 
-/// Presses one control on a drawn panel and returns what it asked for.
-priv fn press(f: Face, id: ui.Id) -> Option<Msg> {
-    let w = ui.Scene.open<Msg>(256, PANEL_W, PANEL_H)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(f, mut sh, ui.OutlineText {}, { f, mut v => draw_panel(f, mut v) })
-    let got: Option<Msg> = .None
-    w.input_with(mut got, .Activate { id }, { _, mut v => draw_panel(f, mut v) }, { mut got, move msg, move cmds =>
-        got = .Some(msg)
-        move cmds
-    })
-    got
+/// Clicks a point on the panel and returns what it asked for.
+priv fn click(f: Face, x: f64, y: f64) -> Option<Command> {
+    match spot_at(f, x, y) {
+        .Some(id) => press(f, id)
+        .None => .None
+    }
 }
-
-priv fn at(row: str, key: str) -> ui.Id { ui.key("root").child(row).child(key) }
 
 test "each time on the panel starts that session" {
     let off = Face {}
-    assert press(off, at("times", "15")) == .Some(.Do { command: .Timed { minutes: 15 } })
-    assert press(off, at("times", "30")) == .Some(.Do { command: .Timed { minutes: 30 } })
-    assert press(off, at("times", "60")) == .Some(.Do { command: .Timed { minutes: 60 } })
-    assert press(off, at("more", "on")) == .Some(.Do { command: .Forever })
+    assert click(off, 58.0, 183.0) == .Some(.Timed { minutes: 15 })
+    assert click(off, 150.0, 183.0) == .Some(.Timed { minutes: 30 })
+    assert click(off, 240.0, 183.0) == .Some(.Timed { minutes: 60 })
+    assert click(off, 80.0, 225.0) == .Some(.Forever)
 }
 
 test "pressing the lit time ends the session and another one replaces it" {
     let hour = Face { on: true, minutes: 60 }
-    assert press(hour, at("times", "60")) == .Some(.Do { command: .Stop })
-    assert press(hour, at("times", "15")) == .Some(.Do { command: .Timed { minutes: 15 } })
-    assert press(hour, at("more", "off")) == .Some(.Do { command: .Stop })
+    assert click(hour, 240.0, 183.0) == .Some(.Stop)
+    assert click(hour, 58.0, 183.0) == .Some(.Timed { minutes: 15 })
+    assert click(hour, 220.0, 225.0) == .Some(.Stop)
     let forever = Face { on: true, forever: true }
-    assert press(forever, at("more", "on")) == .Some(.Do { command: .Stop })
+    assert click(forever, 80.0, 225.0) == .Some(.Stop)
 }
 
 test "the options and quit work" {
     let f = Face {}
-    assert press(f, ui.key("root").child("display")) == .Some(.Do { command: .ToggleDisplaySleep })
-    assert press(f, ui.key("root").child("battery")) == .Some(.Do { command: .ToggleLowBattery })
-    assert press(f, ui.key("root").child("login")) == .Some(.Do { command: .ToggleLogin })
-    assert press(f, at("foot", "quit")) == .Some(.Do { command: .Quit })
+    assert click(f, 100.0, 267.0) == .Some(.ToggleDisplaySleep)
+    assert click(f, 100.0, 290.0) == .Some(.ToggleLowBattery)
+    assert click(f, 100.0, 313.0) == .Some(.ToggleLogin)
+    assert click(f, 268.0, 339.0) == .Some(.Quit)
+}
+
+test "the space around the controls does nothing" {
+    let f = Face {}
+    for at in [5.0f64, 104.0, 195.0, 295.0] { assert click(f, at, 183.0) is .None }
+    assert click(f, 150.0, 60.0) is .None
+}
+
+test "every control is on the panel, has a name and its own id" {
+    let all = spots(Face {})
+    for i in 0..all.len() {
+        assert all[i].x >= 0.0 && all[i].x + all[i].w <= PANEL_W && all[i].y + all[i].h <= PANEL_H
+        assert !all[i].label.is_empty()
+        for j in 0..i { assert all[i].id != all[j].id }
+    }
 }

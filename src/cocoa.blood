@@ -3,7 +3,7 @@
 namespace pressure
 
 /// An Objective-C object or class, borrowed. Everything the app keeps is either never released
-/// (the status item, the menu, the controller) or owned by the run loop (the timer).
+/// (the status item, the controller), owned by the run loop (the timers), or released when the panel closes.
 @derive(Copy, Eq)
 @repr(transparent) pub struct Obj { priv raw: u64 }
 
@@ -15,6 +15,9 @@ pub extern service Kit {
     fn new_class(superclass: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
     fn add_method(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
     fn add_method_2(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_method_0(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_answer(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_method_nil(class: Obj, sel: Sel, imp: std.ffi.CFn<fn(Obj, Sel, Option<Obj>) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
     fn register_class(class: Obj) = "objc_registerClassPair"
     fn new_instance(class: Obj, extra: u64) -> Obj = "class_createInstance"
     fn instance_bytes(obj: Obj) -> std.ffi.MutPtr<u8> = "object_getIndexedIvars"
@@ -75,45 +78,88 @@ pub extern service Kit {
     @objc("setTarget:") fn set_target(control: Obj, target: Obj)
     @objc("setAction:") fn set_action(control: Obj, action: Sel)
 
-    @objc("stringValue") fn text(field: Obj) -> Obj
-
     @objc("mainAppService") fn main_app_service(class: Obj) -> Obj
     @objc("status") fn service_status(service: Obj) -> i64
     @objc("registerAndReturnError:") fn service_register(service: Obj, mut error: Option<Obj>) -> bool
     @objc("unregisterAndReturnError:") fn service_unregister(service: Obj, mut error: Option<Obj>) -> bool
     @objc("openSystemSettingsLoginItems") fn open_login_settings(class: Obj)
 
-    fn pipe(mut fds: [i32]) -> i32 = "pipe"
-    fn write_fd(fd: i32, bytes: [u8], count: u64) -> i64 = "write"
-    fn read_fd(fd: i32, mut bytes: [u8], count: u64) -> i64 = "read"
-    @objc_class("NSAppleEventManager") fn event_manager_class() -> Obj
-    @objc("sharedAppleEventManager") fn event_manager(class: Obj) -> Obj
-    @objc("setEventHandler:andSelector:forEventClass:andEventID:")
-    fn set_event_handler(manager: Obj, target: Obj, action: Sel, class: u32, id: u32)
-    @objc("paramDescriptorForKeyword:") fn event_param(event: Obj, keyword: u32) -> Option<Obj>
     @objc_class("NSBundle") fn bundle_class() -> Obj
     @objc("mainBundle") fn main_bundle(class: Obj) -> Obj
     @objc("resourcePath") fn resource_path(bundle: Obj) -> Option<Obj>
     @objc("frame") fn window_frame(window: Obj) -> objc.CgRect
     @objc("window") fn view_window(view: Obj) -> Option<Obj>
-    @objc("windows") fn windows(app: Obj) -> Obj
-    @objc("title") fn window_title(window: Obj) -> Obj
     @objc("count") fn length(array: Obj) -> u64
     @objc("objectAtIndex:") fn item(array: Obj, index: u64) -> Obj
-    @objc("contentView") fn content_view(window: Obj) -> Obj
-    @objc("layer") fn layer(view: Obj) -> Option<Obj>
-    @objc("setCornerRadius:") fn set_corner_radius(layer: Obj, radius: f64)
-    @objc("setMasksToBounds:") fn set_masks(layer: Obj, on: bool)
     @objc("setHasShadow:") fn set_shadow(window: Obj, on: bool)
     @objc("setAnimationBehavior:") fn set_animation(window: Obj, behavior: i64)
     @objc("invalidateShadow") fn invalidate_shadow(window: Obj)
+
+    @objc("run") fn run(app: Obj)
+    @objc("setDelegate:") fn set_delegate(owner: Obj, delegate: Option<Obj>)
+    @objc("delegate") fn delegate(owner: Obj) -> Option<Obj>
+    @objc("absoluteString") fn url_text(url: Obj) -> Obj
+    @objc_class("NSNotificationCenter") fn center_class() -> Obj
+    @objc("defaultCenter") fn default_center(class: Obj) -> Obj
+    @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @objc("sharedWorkspace") fn workspace(class: Obj) -> Obj
+    @objc("notificationCenter") fn workspace_center(workspace: Obj) -> Obj
+    @objc("addObserver:selector:name:object:") fn observe(center: Obj, observer: Obj, action: Sel, name: Obj, object: Option<Obj>)
+
+    @objc_class("NSPanel") fn panel_class() -> Obj
+    @objc_class("NSView") fn view_class() -> Obj
+    @objc_class("NSButton") fn button_class() -> Obj
+    @objc_class("NSTrackingArea") fn tracking_class() -> Obj
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    @objc("autorelease") fn autorelease(obj: Obj) -> Obj
+    @objc("release") fn release(obj: Obj)
+    @objc("initWithContentRect:styleMask:backing:defer:")
+    fn init_window(window: Obj, move frame: objc.CgRect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("initWithFrame:") fn init_view(view: Obj, move frame: objc.CgRect) -> Obj
+    @objc("initWithRect:options:owner:userInfo:")
+    fn init_tracking(area: Obj, move rect: objc.CgRect, options: u64, owner: Obj, info: Option<Obj>) -> Obj
+    @objc("addTrackingArea:") fn add_tracking(view: Obj, area: Obj)
+    @objc("setReleasedWhenClosed:") fn set_released_when_closed(window: Obj, on: bool)
+    @objc("setHidesOnDeactivate:") fn set_hides(window: Obj, on: bool)
+    @objc("setOpaque:") fn set_opaque(window: Obj, on: bool)
+    @objc("setBackgroundColor:") fn set_background(window: Obj, color: Obj)
+    @objc("setLevel:") fn set_level(window: Obj, level: i64)
+    @objc("setCollectionBehavior:") fn set_collection(window: Obj, behavior: u64)
+    @objc("setContentView:") fn set_content(window: Obj, view: Obj)
+    @objc("setTitle:") fn set_title(owner: Obj, title: Obj)
+    @objc("makeKeyAndOrderFront:") fn show(window: Obj, sender: Option<Obj>)
+    @objc("orderOut:") fn hide(window: Obj, sender: Option<Obj>)
+    @objc("displayIfNeeded") fn display(window: Obj)
+    @objc("screen") fn screen(window: Obj) -> Option<Obj>
+    @objc("visibleFrame") fn visible_frame(screen: Obj) -> objc.CgRect
+    @objc("addSubview:") fn add_subview(view: Obj, child: Obj)
+    @objc("setNeedsDisplay:") fn redraw(view: Obj, on: bool)
+    @objc("locationInWindow") fn event_point(event: Obj) -> objc.CgPoint
+    @objc("setButtonType:") fn set_button_type(button: Obj, kind: u64)
+    @objc("setTransparent:") fn set_transparent(button: Obj, on: bool)
+    @objc("setState:") fn set_state(button: Obj, state: i64)
+    @objc("setTag:") fn set_tag(button: Obj, tag: i64)
+    @objc("tag") fn tag(button: Obj) -> i64
+    @objc("viewWithTag:") fn child(view: Obj, tag: i64) -> Option<Obj>
+    @objc("setAccessibilityElement:") fn set_ax_element(view: Obj, on: bool)
+    @objc("setAccessibilityRole:") fn set_ax_role(view: Obj, role: Obj)
+    @objc("setAccessibilityLabel:") fn set_ax_label(view: Obj, label: Obj)
 
     /// `+[PressureWidget reload]`, from `widget/Reload.swift`.
     @objc("reload") fn reload_widget(class: Obj)
 
     @c_symbol("pressure_clicked") fn clicked_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
-    @c_symbol("pressure_asked_to_quit") fn asked_to_quit_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
-    @c_symbol("pressure_open_link") fn open_link_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
+    @c_symbol("pressure_launch") fn launch_fn() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
+    @c_symbol("pressure_pressed") fn pressed_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_trace_tick") fn trace_tick_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_close_panel") fn close_panel_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_quitting") fn quitting_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_open_urls") fn open_urls_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
+    @c_symbol("pressure_escaped") fn escaped_fn() -> std.ffi.CFn<fn(Obj, Sel, Option<Obj>) -> ()>
+    @c_symbol("pressure_mouse") fn mouse_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_draw_panel") fn draw_panel_fn() -> std.ffi.CFn<fn(Obj, Sel) -> ()>
+    @c_symbol("pressure_draw_trace") fn draw_trace_fn() -> std.ffi.CFn<fn(Obj, Sel) -> ()>
+    @c_symbol("pressure_yes") fn yes_fn() -> std.ffi.CFn<fn(Obj, Sel) -> bool>
     @c_symbol("pressure_timer_fired") fn timer_fired_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
 }
 

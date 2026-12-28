@@ -60,15 +60,15 @@ test "the assertion follows the session and the display setting" {
     assert m.hold() == .Nothing
 }
 
-test "checks happen every 30 seconds and exactly at the end" {
+test "only a timed session needs a timer, and it runs to the end" {
     let m = Model {}
-    assert m.next_check(0) is .None
-    m.start_timed(1, 0)
-    assert m.next_check(0) == .Some(30)
-    assert m.next_check(48) == .Some(12)
-    assert m.next_check(500) == .Some(1)
+    assert m.time_left(0) is .None
+    m.start_timed(60, 0)
+    assert m.time_left(0) == .Some(3600)
+    assert m.time_left(3588) == .Some(12)
+    assert m.time_left(5000) == .Some(1)
     m.start(.Forever)
-    assert m.next_check(0) == .Some(30)
+    assert m.time_left(0) is .None
 }
 
 test "durations round up to whole minutes" {
@@ -78,11 +78,6 @@ test "durations round up to whole minutes" {
     assert duration_text(3600) == "1h"
     assert duration_text(3601) == "1h 1m"
     assert duration_text(0) == "1m"
-}
-
-test "preset titles" {
-    assert preset_title(15) == "15 Minutes"
-    assert preset_title(60) == "1 Hour"
 }
 
 test "custom durations people type" {
@@ -101,10 +96,12 @@ test "custom durations that make no sense" {
     }
 }
 
-test "every command survives the trip through a menu tag" {
+test "every command survives the trip through a button tag" {
     let all: Vec<Command> = [.Forever, .Timed { minutes: 15 }, .Stop, .Toggle, .ToggleDisplaySleep, .ToggleLowBattery, .ToggleLogin, .Quit]
     for c in all { assert Command.from_tag(c.to_tag()) == .Some(c) }
     assert Command.from_tag(-99) is .None
+    // Every NSView starts out with this one.
+    assert Command.from_tag(-1) is .None
 }
 
 test "links start and stop sessions and do nothing else" {

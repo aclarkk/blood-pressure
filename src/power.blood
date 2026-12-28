@@ -9,6 +9,11 @@ pub extern service PowerKit {
     fn copy_list(info: Obj) -> Option<Obj> = "IOPSCopyPowerSourcesList"
     fn describe(info: Obj, source: Obj) -> Option<Obj> = "IOPSGetPowerSourceDescription"
     fn cf_release(obj: Obj) = "CFRelease"
+    fn new_watch(changed: std.ffi.CFn<fn(Obj) -> ()>, context: Obj) -> Option<Obj> = "IOPSNotificationCreateRunLoopSource"
+    fn main_loop() -> Obj = "CFRunLoopGetMain"
+    fn add_source(loop_ref: Obj, source: Obj, mode: Obj) = "CFRunLoopAddSource"
+    fn invalidate_source(source: Obj) = "CFRunLoopSourceInvalidate"
+    @c_symbol("pressure_power_changed") fn changed_fn() -> std.ffi.CFn<fn(Obj) -> ()>
     @objc("count") fn count(array: Obj) -> u64
     @objc("objectAtIndex:") fn at(array: Obj, index: u64) -> Obj
     @objc("objectForKey:") fn lookup(dictionary: Obj, key: Obj) -> Option<Obj>
@@ -27,6 +32,18 @@ pub fn take_assertion(hold: Hold) -> Option<u32> needs { Kit, PowerKit } {
     let id: u32 = 0
     let status = PowerKit.create(ns(kind), level_on, ns("Blood Pressure is keeping this Mac awake"), mut id)
     if status == 0 { .Some(id) } else { .None }
+}
+
+/// Calls `pressure_power_changed` whenever macOS has news about the battery or the charger.
+pub fn watch_power(this: Obj) -> Option<Obj> needs { Kit, PowerKit } {
+    let .Some(source) = PowerKit.new_watch(PowerKit.changed_fn(), this) else { return .None }
+    PowerKit.add_source(PowerKit.main_loop(), source, ns("kCFRunLoopCommonModes"))
+    .Some(source)
+}
+
+pub fn unwatch_power(source: Obj) needs { PowerKit } {
+    PowerKit.invalidate_source(source)
+    PowerKit.cf_release(source)
 }
 
 /// The internal battery; a desktop Mac reads as full and plugged in.

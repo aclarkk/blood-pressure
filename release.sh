@@ -7,5 +7,5 @@ zip="Blood-Pressure-${1:?which version?}.zip"
 cd build
 rm -f "$zip" "$zip.sha256"
 # ditto keeps the code signature intact; plain zip may not.
-ditto -c -k --keepParent "Blood Pressure.app" "$zip"
+ditto -c -k --zlibCompressionLevel 9 --keepParent "Blood Pressure.app" "$zip"
 shasum -a 256 "$zip" | tee "$zip.sha256"

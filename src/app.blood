@@ -11,23 +11,29 @@ priv const LOGIN_NEEDS_APPROVAL: i64 = 2
 @derive(Copy)
 pub struct State {
     model: Model
+    /// What the icon last showed.
+    shown: Option<Model>
     held: Hold
     assertion: u32
+    /// Set while a timed session runs.
     timer: Option<Obj>
+    /// Set while any session runs.
+    power: Option<Obj>
     status_item: Obj
-    /// Written to when the icon is clicked or macOS asks the app to quit, which wakes the panel's loop.
-    bell: i32
+    panel: Option<Panel>
+    closed_at: f64
+    login: bool
 }
 
-priv fn load(this: Obj) -> State needs { Kit, std.Unsafe } {
+pub fn load(this: Obj) -> State needs { Kit, std.Unsafe } {
     std.ffi.MutPtr.from_raw<State>(Kit.instance_bytes(this).raw()).read()
 }
 
-priv fn store(this: Obj, s: State) needs { Kit, std.Unsafe } {
+pub fn store(this: Obj, s: State) needs { Kit, std.Unsafe } {
     std.ffi.MutPtr.from_raw<State>(Kit.instance_bytes(this).raw()).write(s)
 }
 
-pub fn launch(bell: i32) -> Obj needs { Kit, PowerKit, std.Unsafe } {
+pub fn launch() needs { Kit, PowerKit, std.Unsafe } {
     let accessory: i64 = 1
     let _ = Kit.set_activation_policy(shared_app(), accessory)
 
@@ -40,20 +46,30 @@ pub fn launch(bell: i32) -> Obj needs { Kit, PowerKit, std.Unsafe } {
         Kit.set_action(button, Kit.sel(c"clicked:"))
         let _ = Kit.send_action_on(button, left_and_right_up)
     }
-    // Links from the widget and scripts arrive as Apple events: `ui` owns the application's delegate.
-    let get_url: u32 = 0x4755524C
-    Kit.set_event_handler(Kit.event_manager(Kit.event_manager_class()), this, Kit.sel(c"openLink:reply:"), get_url, get_url)
-    // The widget is optional: a bare binary outside the app bundle runs without it.
-    let lazy: i32 = 1
-    let _ = Kit.load_library(c"@executable_path/../Frameworks/libPressureWidget.dylib", lazy)
-
     let defaults = Kit.defaults(Kit.defaults_class())
     let model = Model {
         allow_display_sleep: Kit.get_bool(defaults, ns("allowDisplaySleep"))
         stop_on_low_battery: !Kit.get_bool(defaults, ns("ignoreLowBattery"))
     }
-    sync(this, State { model, held: .Nothing, assertion: 0, timer: .None, status_item, bell })
-    this
+    make_panel_classes()
+    sync(this, State {
+        model
+        shown: .None
+        held: .Nothing
+        assertion: 0
+        timer: .None
+        power: .None
+        status_item
+        panel: .None
+        closed_at: 0.0
+        login: false
+    })
+    // Links arrive through the application's delegate, which can call back at once.
+    Kit.set_delegate(shared_app(), .Some(this))
+    // Timers stand still while a Mac sleeps, and know nothing of a changed clock.
+    let recheck = Kit.sel(c"timerFired:")
+    Kit.observe(Kit.workspace_center(Kit.workspace(Kit.workspace_class())), this, recheck, ns("NSWorkspaceDidWakeNotification"), .None)
+    Kit.observe(Kit.default_center(Kit.center_class()), this, recheck, ns("NSSystemClockDidChangeNotification"), .None)
 }
 
 /// Builds the Objective-C class AppKit calls back into, and its one instance.
@@ -62,8 +78,11 @@ priv fn make_controller() -> Obj needs { Kit } {
     let types = c"v@:@"
     let _ = Kit.add_method(class, Kit.sel(c"clicked:"), Kit.clicked_fn(), types)
     let _ = Kit.add_method(class, Kit.sel(c"timerFired:"), Kit.timer_fired_fn(), types)
-    let _ = Kit.add_method_2(class, Kit.sel(c"askedToQuit:reply:"), Kit.asked_to_quit_fn(), c"v@:@@")
-    let _ = Kit.add_method_2(class, Kit.sel(c"openLink:reply:"), Kit.open_link_fn(), c"v@:@@")
+    let _ = Kit.add_method(class, Kit.sel(c"traceTick:"), Kit.trace_tick_fn(), types)
+    let _ = Kit.add_method(class, Kit.sel(c"pressed:"), Kit.pressed_fn(), types)
+    let _ = Kit.add_method(class, Kit.sel(c"windowDidResignKey:"), Kit.close_panel_fn(), types)
+    let _ = Kit.add_method(class, Kit.sel(c"applicationWillTerminate:"), Kit.quitting_fn(), types)
+    let _ = Kit.add_method_2(class, Kit.sel(c"application:openURLs:"), Kit.open_urls_fn(), c"v@:@@")
     Kit.register_class(class)
     Kit.new_instance(class, std.mem.size_of<State>())
 }
@@ -94,19 +113,29 @@ priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
     }
 
     if s.timer is .Some(timer) { Kit.invalidate(timer) }
-    s.timer = match s.model.next_check(at) {
-        .Some(seconds) => .Some(schedule(this, seconds))
+    s.timer = match s.model.time_left(at) {
+        .Some(seconds) => .Some(schedule(this, c"timerFired:", seconds.to_f64(), 0.5, false))
         .None => .None
     }
+    if s.model.is_on() {
+        if s.power is .None { s.power = watch_power(this) }
+    } else {
+        if s.power is .Some(source) { unwatch_power(source) }
+        s.power = .None
+    }
 
-    if Kit.status_button(s.status_item) is .Some(button) {
-        let name = if s.model.is_on() { "drop.fill" } else { "drop" }
-        let status = status_text(s.model, at)
-        Kit.set_image(button, Kit.symbol(Kit.image_class(), ns(name), ns("Blood Pressure: $status")))
-        Kit.set_tooltip(button, ns("$status\nClick to open, right-click to turn on or off"))
+    if s.shown != .Some(s.model) {
+        if Kit.status_button(s.status_item) is .Some(button) {
+            let name = if s.model.is_on() { "drop.fill" } else { "drop" }
+            let status = status_text(s.model)
+            Kit.set_image(button, Kit.symbol(Kit.image_class(), ns(name), ns("Blood Pressure: $status")))
+            Kit.set_tooltip(button, ns("$status\nClick to open, right-click to turn on or off"))
+        }
+        s.shown = .Some(s.model)
     }
     share(s.model.session)
     store(this, s)
+    refresh_panel(this)
 }
 
 /// Tells the widget about a change of session. Redraws are rationed by macOS, so only then.
@@ -118,21 +147,25 @@ priv fn share(session: Session) needs { Kit } {
     Kit.set_int(defaults, minutes, ns("minutes"))
     Kit.set_int(defaults, value, ns("session"))
     let _ = Kit.flush(defaults)
+    // Loaded at the first change, because it brings SwiftUI with it. A bare binary outside the app
+    // bundle runs without it.
+    let lazy: i32 = 1
+    let _ = Kit.load_library(c"@executable_path/../Frameworks/libPressureWidget.dylib", lazy)
     if Kit.find_class(c"PressureWidget") is .Some(widget) { Kit.reload_widget(widget) }
 }
 
-/// One-shot. The common modes keep it running while a menu is open.
-priv fn schedule(this: Obj, seconds: i64) -> Obj needs { Kit } {
-    let timer = Kit.timer(Kit.timer_class(), seconds.to_f64(), this, Kit.sel(c"timerFired:"), .None, false)
-    Kit.set_tolerance(timer, 0.5)
+/// The common modes keep it running while a menu is open.
+pub fn schedule(this: Obj, action: std.ffi.CStr, seconds: f64, tolerance: f64, repeats: bool) -> Obj needs { Kit } {
+    let timer = Kit.timer(Kit.timer_class(), seconds, this, Kit.sel(action), .None, repeats)
+    Kit.set_tolerance(timer, tolerance)
     Kit.add_timer(Kit.main_run_loop(Kit.run_loop_class()), timer, ns("kCFRunLoopCommonModes"))
     timer
 }
 
-priv fn status_text(m: Model, at: i64) -> str needs { Kit } {
+priv fn status_text(m: Model) -> str needs { Kit } {
     match m.session {
         .Forever => "Awake until you turn it off"
-        .Timed { end, .. } => "Awake until ${clock_text(end)} (${duration_text(end - at)} left)"
+        .Timed { end, .. } => "Awake until ${clock_text(end)}"
         .Off => match m.note {
             .Nothing => "Off: this Mac can sleep"
             .LowBattery => "Off: stopped at low battery"
@@ -141,21 +174,18 @@ priv fn status_text(m: Model, at: i64) -> str needs { Kit } {
     }
 }
 
-pub fn clicked(this: Obj) needs { Kit, PowerKit, std.Unsafe } {
+pub fn clicked(this: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
     let wants_toggle = match Kit.current_event(shared_app()) {
         .Some(event) => Kit.event_type(event) == RIGHT_MOUSE_UP || (Kit.event_modifiers(event) & CONTROL_KEY) != 0
         .None => false
     }
-    if wants_toggle {
-        perform(this, .Toggle)
-        return
-    }
-    let _ = Kit.write_fd(load(this).bell, b"!", 1)
+    if wants_toggle { perform(this, .Toggle) } else { toggle_panel(this) }
 }
 
 /// What the panel should show right now.
 pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
-    let m = load(this).model
+    let s = load(this)
+    let m = s.model
     let at = now()
     let f = Face {
         on: m.is_on()
@@ -163,7 +193,7 @@ pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
         minutes: m.session.picked_minutes()
         display_sleep: m.allow_display_sleep
         low_battery: m.stop_on_low_battery
-        login: login_status() == LOGIN_ENABLED
+        login: s.login
     }
     match m.session {
         .Forever => f.until = "until you stop it"
@@ -180,56 +210,29 @@ pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
     f
 }
 
-/// Where the panel's bottom left corner goes: centred under the icon, and kept on screen.
-pub fn panel_origin(this: Obj) -> Option<ui.app.Point> needs { Kit, std.Unsafe } {
-    let .Some(button) = Kit.status_button(load(this).status_item) else { return .None }
-    let .Some(window) = Kit.view_window(button) else { return .None }
-    let icon = Kit.window_frame(window)
-    let x = icon.origin.x + icon.size.width / 2.0 - PANEL_W.to_f64() / 2.0
-    let y = icon.origin.y - PANEL_H.to_f64() - 6.0
-    .Some(ui.app.Point.new(x.to_f32(), y.to_f32()))
-}
-
-/// `ui` makes a square, plain panel, gives the app a Dock icon, and in Blood 0.0.25 answers a quit
-/// request by hiding the panel, which would hold up logging out. This undoes all three.
-pub fn dress_panel(this: Obj) needs { Kit } {
-    let accessory: i64 = 1
-    let _ = Kit.set_activation_policy(shared_app(), accessory)
-    let core_event: u32 = 0x61657674
-    let quit: u32 = 0x71756974
-    Kit.set_event_handler(Kit.event_manager(Kit.event_manager_class()), this, Kit.sel(c"askedToQuit:reply:"), core_event, quit)
-    let all = Kit.windows(shared_app())
-    for i in 0..Kit.length(all) {
-        let window = Kit.item(all, i)
-        if (Kit.utf8(Kit.window_title(window)) ?? "") == PANEL_TITLE {
-            if Kit.layer(Kit.content_view(window)) is .Some(layer) {
-                Kit.set_corner_radius(layer, 14.0)
-                Kit.set_masks(layer, true)
-            }
-            // Menus appear at once, without a zoom, and so should this.
-            let no_animation: i64 = 2
-            Kit.set_animation(window, no_animation)
-            Kit.set_shadow(window, true)
-            Kit.invalidate_shadow(window)
-        }
+/// Whole minutes left in a timed session, rounded up as `duration_text` does.
+pub fn minutes_left(m: Model) -> i64 needs { Kit } {
+    match m.time_left(now()) {
+        .Some(seconds) => (seconds + 59) / 60
+        .None => 0
     }
 }
 
-/// Rings the bell with this instead of a click.
-pub const QUIT_BELL: u8 = 'q'
-
-pub fn asked_to_quit(this: Obj) needs { Kit, std.Unsafe } { let _ = Kit.write_fd(load(this).bell, b"q", 1) }
-
-pub fn open_link(this: Obj, event: Obj) needs { Kit, PowerKit, std.Unsafe } {
-    let direct_object: u32 = 0x2D2D2D2D
-    let .Some(link) = Kit.event_param(event, direct_object) else { return }
-    let .Some(command) = Command.from_url(Kit.utf8(Kit.text(link)) ?? "") else { return }
-    perform(this, command)
+pub fn pressed(this: Obj, button: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
+    let .Some(id) = Command.from_tag(Kit.tag(button)) else { return }
+    if press(face(this), id) is .Some(command) { perform(this, command) }
 }
 
-pub fn timer_fired(this: Obj) needs { Kit, PowerKit, std.Unsafe } { sync(this, load(this)) }
+pub fn open_urls(this: Obj, urls: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
+    for i in 0..Kit.length(urls) {
+        if Command.from_url(Kit.utf8(Kit.url_text(Kit.item(urls, i))) ?? "") is .Some(command) { perform(this, command) }
+    }
+}
 
-pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, std.Unsafe } {
+/// Something outside the app changed; see if the session should go on.
+pub fn recheck(this: Obj) needs { Kit, PowerKit, std.Unsafe } { sync(this, load(this)) }
+
+pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, Pen, std.Unsafe } {
     let s = load(this)
     match command {
         .Forever => s.model.start(.Forever)
@@ -246,7 +249,9 @@ pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, std.Unsafe } 
         }
         .ToggleLogin => {
             toggle_login()
-            return
+            // Asking may have run other events, so start from the state as it is now.
+            s = load(this)
+            s.login = login_is_on()
         }
         .Quit => {
             Kit.terminate(shared_app(), .None)
@@ -260,6 +265,8 @@ priv fn save(key: str, value: bool) needs { Kit } {
     Kit.set_bool(Kit.defaults(Kit.defaults_class()), value, ns(key))
 }
 
+pub fn login_is_on() -> bool needs { Kit } { login_status() == LOGIN_ENABLED }
+
 priv fn login_status() -> i64 needs { Kit } {
     Kit.service_status(Kit.main_app_service(Kit.app_service_class()))
 }
@@ -268,7 +275,7 @@ priv fn login_status() -> i64 needs { Kit } {
 priv fn toggle_login() needs { Kit } {
     let service = Kit.main_app_service(Kit.app_service_class())
     let error: Option<Obj> = .None
-    if login_status() == LOGIN_ENABLED {
+    if login_is_on() {
         let _ = Kit.service_unregister(service, mut error)
         return
     }

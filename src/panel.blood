@@ -1,24 +1,9 @@
-/// How the branded panel looks. Pure drawing: it gets a `Face` and sends a `Msg`, and touches no
-/// AppKit, so `preview.blood` can render it to a file.
+/// What the panel shows and where. Plain data, so the tests can press buttons without a window;
+/// `paint.blood` draws it and `window.blood` puts it on screen. Points, from the top left.
 namespace pressure
 
-pub const PANEL_W: f32 = 300.0
-pub const PANEL_H: f32 = 362.0
-priv const PAD: f32 = 16.0
-priv const INNER: f32 = 268.0
-/// Buttons three and two to a row, with 6 points between them.
-priv const THIRD: f32 = 85.0
-priv const HALF: f32 = 131.0
-
-pub const ANTON: u8 = 16
-pub const MONO: u8 = 17
-pub const MONO_BOLD: u8 = 18
-
-/// One heartbeat crosses the strip in this many milliseconds.
-priv const SWEEP_MS: u64 = 2600
-
-@derive(Copy, Eq)
-pub enum Msg { Do { command: Command }, Icon, Focus { on: bool }, Tick, Hide }
+pub const PANEL_W: f64 = 300.0
+pub const PANEL_H: f64 = 362.0
 
 /// Everything the panel shows, already decided and worded.
 pub struct Face {
@@ -33,198 +18,57 @@ pub struct Face {
     pub login: bool = false
 }
 
-priv fn red() -> ui.Color { ui.Color.srgb(0xdc, 0x1f, 0x3a, 1.0) }
-priv fn ink() -> ui.Color { ui.Color.srgb(0xf2, 0xf2, 0xf2, 1.0) }
-priv fn quiet() -> ui.Color { ui.Color.srgb(0xa2, 0xa2, 0xa2, 1.0) }
-priv fn slab() -> ui.Color { ui.Color.srgb(0x26, 0x26, 0x26, 1.0) }
-priv fn slab_hot() -> ui.Color { ui.Color.srgb(0x38, 0x38, 0x38, 1.0) }
-pub fn ground() -> ui.Color { ui.Color.srgb(0x0a, 0x0a, 0x0a, 1.0) }
+@derive(Copy, Eq, Show)
+pub enum Look { Slab, Check, Word }
 
-priv fn font(face: u8, size: f32) -> ui.Font { ui.Font { face, size_pt: size, explicit_face: true } }
-
-priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
-
-pub fn draw_panel(f: Face, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { bg: .Some(ground()), pad: ui.Insets.all(PAD) })
-    v.key(ui.KeyIn.Escape, ui.Mods {}, .Hide)
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        v.row("head", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
-            v.col("words", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
-                let big = v.style(ui.Style { font: font(ANTON, 44.0), color: .Some(if f.on { red() } else { quiet() }) })
-                v.text("state", if f.on { "AWAKE" } else { "OFF" }, big)
-                let small = v.style(ui.Style { font: font(MONO, 12.0), color: .Some(ink()) })
-                v.text("until", f.until, small)
-            }
-            v.canvas("mark", ui.Size { w: 40.0, h: 56.0 }) { mut c, _ => paint_mark(f.on, mut c) }
-        }
-        v.spacer("s1", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
-        v.canvas("ekg", ui.Size { w: INNER, h: 44.0 }) { mut c, t => paint_ekg(f.on, t, mut c) }
-        v.spacer("s2", .Fixed { pt: 1.0 }, .Fixed { pt: 12.0 })
-        v.row("times", ui.Box { gap: 6.0 }) { mut v =>
-            choice(mut v, "times", "15", "15M", THIRD, f.on && f.minutes == 15, .Timed { minutes: 15 })
-            choice(mut v, "times", "30", "30M", THIRD, f.on && f.minutes == 30, .Timed { minutes: 30 })
-            choice(mut v, "times", "60", "1H", THIRD, f.on && f.minutes == 60, .Timed { minutes: 60 })
-        }
-        v.spacer("s3", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
-        v.row("more", ui.Box { gap: 6.0 }) { mut v =>
-            choice(mut v, "more", "on", "∞", HALF, f.forever, .Forever)
-            choice(mut v, "more", "off", "TURN OFF", HALF, false, .Stop, !f.on)
-        }
-        v.spacer("s4", .Fixed { pt: 1.0 }, .Fixed { pt: 12.0 })
-        option(mut v, "display", "let the screen sleep", f.display_sleep, .ToggleDisplaySleep)
-        option(mut v, "battery", "stop at 20% battery", f.low_battery, .ToggleLowBattery)
-        option(mut v, "login", "start at login", f.login, .ToggleLogin)
-        v.spacer("s5", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
-        v.row("foot", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
-            let dim = v.style(ui.Style { font: font(MONO, 11.0), color: .Some(quiet()) })
-            v.text("left", f.left, dim)
-            let quit = v.style(ui.Style { font: font(MONO, 11.0), color: .Some(quiet()), hover_color: .Some(ink()), pad: ui.Insets.xy(2.0, 3.0) })
-            v.text("quit", "quit", quit)
-            v.on_click(.Do { command: .Quit })
-        }
-    }
+/// Something to click. `id` names it whatever it currently does: a lit time's `command` is to stop.
+pub struct Spot {
+    pub id: Command
+    pub command: Command
+    pub look: Look
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+    pub title: str
+    /// What VoiceOver calls it.
+    pub label: str
+    pub lit: bool = false
+    pub faded: bool = false
 }
 
-/// A torn button. The running choice is red, and a click on it ends the session.
-priv fn choice(mut v: ui.View<Msg>, row: str, key: str, title: str, w: f32, picked: bool, command: Command, faded: bool = false) {
-    let hot = v.is_hovered(ui.key("root").child(row).child(key))
-    let fill = if picked { red() } else if hot { slab_hot() } else { slab() }
-    let whole = v.style(ui.Style { opacity: if faded { 0.4 } else { 1.0 } })
-    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 36.0 }, style: whole }) { mut v =>
-        v.on_click(.Do { command: if picked { .Stop } else { command } })
-        v.canvas("slab", ui.Size { w, h: 36.0 }) { mut c, _ => paint_slab(w, 36.0, fill, mut c) }
-        v.row("label", ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
-            let size: f32 = if title == "∞" { 34.0 } else { 14.0 }
-            let st = v.style(ui.Style { font: font(MONO_BOLD, size), color: .Some(if picked { ground() } else { ink() }) })
-            v.text("t", title, st)
-        }
-    }
+pub fn spots(f: Face) -> Vec<Spot> {
+    [
+        time(16.0, 165.5, 85.0, "15M", "15 minutes", .Timed { minutes: 15 }, f.on && f.minutes == 15),
+        time(107.0, 165.5, 85.0, "30M", "30 minutes", .Timed { minutes: 30 }, f.on && f.minutes == 30),
+        time(198.0, 165.5, 85.0, "1H", "1 hour", .Timed { minutes: 60 }, f.on && f.minutes == 60),
+        time(16.0, 207.5, 131.0, "∞", "Indefinitely", .Forever, f.on && f.forever),
+        Spot { id: .Stop, command: .Stop, look: .Slab, x: 153.0, y: 207.5, w: 131.0, h: 36.0, title: "TURN OFF", label: "Turn off", faded: !f.on },
+        option(256.0, "let the screen sleep", .ToggleDisplaySleep, f.display_sleep),
+        option(279.0, "stop at 20% battery", .ToggleLowBattery, f.low_battery),
+        option(302.0, "start at login", .ToggleLogin, f.login),
+        Spot { id: .Quit, command: .Quit, look: .Word, x: 252.0, y: 328.0, w: 34.0, h: 22.0, title: "quit", label: "Quit" },
+    ]
 }
 
-priv fn option(mut v: ui.View<Msg>, key: str, title: str, on: bool, command: Command) {
-    let st = v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) })
-    v.row(key, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.Do { command })
-        v.canvas("box", ui.Size { w: 13.0, h: 13.0 }) { mut c, _ => paint_check(on, mut c) }
-        let words = v.style(ui.Style { font: font(MONO, 12.0), color: .Some(if on { ink() } else { quiet() }) })
-        v.text("t", title, words)
-    }
+priv fn time(x: f64, y: f64, w: f64, title: str, label: str, id: Command, lit: bool) -> Spot {
+    Spot { id, command: if lit { .Stop } else { id }, look: .Slab, x, y, w, h: 36.0, title: title.clone(), label: label.clone(), lit }
 }
 
-/// A slab with torn edges, the same way every time for the same size.
-priv fn paint_slab(w: f32, h: f32, fill: ui.Color, mut c: ui.canvas.Ctx) {
-    let mid = pt(w * 0.5, h * 0.5)
-    let seed: u32 = 0x9E37
-    let edge: Vec<ui.canvas.Pt> = []
-    let across: u64 = if w > 100.0 { 32 } else { 20 }
-    let down: u64 = 9
-    for side in 0..4u64 {
-        let steps = if side % 2 == 0 { across } else { down }
-        for i in 0..steps {
-            let t = i.to_f32() / steps.to_f32()
-            seed = (seed * 1103 + 12345) % 65536
-            let dx = (seed % 256).to_f32() / 128.0 - 1.0
-            let dy = (seed / 256).to_f32() / 128.0 - 1.0
-            let base = match side {
-                0 => pt(1.0 + (w - 2.0) * t, 1.0)
-                1 => pt(w - 1.0, 1.0 + (h - 2.0) * t)
-                2 => pt(w - 1.0 - (w - 2.0) * t, h - 1.0)
-                _ => pt(1.0, h - 1.0 - (h - 2.0) * t)
-            }
-            edge.push(base.translate(dx * 0.8, dy * 0.8))
-        }
-    }
-    fan(edge, mid, fill, mut c)
+priv fn option(y: f64, title: str, id: Command, lit: bool) -> Spot {
+    Spot { id, command: id, look: .Check, x: 16.0, y, w: 268.0, h: 23.0, title: title.clone(), label: title.clone(), lit }
 }
 
-/// Fills a star-shaped outline from `mid`. Only the outer edges are smoothed, so no seams show.
-priv fn fan(edge: Vec<ui.canvas.Pt>, mid: ui.canvas.Pt, fill: ui.Color, mut c: ui.canvas.Ctx) {
-    let n = edge.len()
-    for i in 0..n {
-        c.tri_solid(mid, edge[i], edge[(i + 1) % n], fill, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
+/// The spot under a point.
+pub fn spot_at(f: Face, x: f64, y: f64) -> Option<Command> {
+    for s in spots(f) {
+        if x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h { return .Some(s.id) }
     }
+    .None
 }
 
-priv fn cubic(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
-    let u = 1.0 - t
-    a * u * u * u + 3.0 * b * u * u * t + 3.0 * c * u * t * t + d * t * t * t
-}
-
-/// The drop with a heartbeat on it, on the same 412 by 574 grid as assets/icon.svg.
-priv fn paint_mark(on: bool, mut c: ui.canvas.Ctx) {
-    let k: f32 = 56.0 / 574.0
-    let edge: Vec<ui.canvas.Pt> = []
-    for i in 0..18u64 {
-        let t = i.to_f32() / 18.0
-        edge.push(pt(cubic(206.0, 206.0, 412.0, 412.0, t) * k, cubic(0.0, 0.0, 238.0, 368.0, t) * k))
-    }
-    for i in 0..36u64 {
-        let a = 3.14159265 * i.to_f32() / 36.0
-        edge.push(pt((206.0 + 206.0 * std.f32.cos(a)) * k, (368.0 + 206.0 * std.f32.sin(a)) * k))
-    }
-    for i in 0..18u64 {
-        let t = i.to_f32() / 18.0
-        edge.push(pt(cubic(0.0, 0.0, 206.0, 206.0, t) * k, cubic(368.0, 238.0, 0.0, 0.0, t) * k))
-    }
-    fan(edge, pt(206.0 * k, 330.0 * k), if on { red() } else { quiet() }, mut c)
-    let st = ui.canvas.StrokeStyle { width: 30.0 * k, ink: if on { ink() } else { ground() }, caps: ui.CAP_ROUND }
-    let xs: [f32; 8] = [58.0, 120.0, 156.0, 200.0, 246.0, 288.0, 308.0, 354.0]
-    let ys: [f32; 8] = [384.0, 384.0, 300.0, 470.0, 276.0, 440.0, 384.0, 384.0]
-    for i in 0..7u64 { c.line(pt(xs[i] * k, ys[i] * k), pt(xs[i + 1] * k, ys[i + 1] * k), st) }
-}
-
-/// Height of the trace at `x`, from -1 to 1, for a beat every 134 points.
-priv fn beat(x: f32) -> f32 {
-    let at = x - std.f32.floor(x / 134.0) * 134.0
-    let xs: [f32; 12] = [0.0, 30.0, 37.0, 44.0, 54.0, 58.0, 65.0, 73.0, 78.0, 92.0, 101.0, 110.0]
-    let ys: [f32; 12] = [0.0, 0.0, 0.16, 0.0, 0.0, -0.2, 1.0, -0.62, 0.0, 0.0, 0.26, 0.0]
-    for i in 0..11u64 {
-        if at < xs[i + 1] { return ys[i] + (ys[i + 1] - ys[i]) * (at - xs[i]) / (xs[i + 1] - xs[i]) }
-    }
-    0.0
-}
-
-/// A monitor trace: a blip sweeps along a dim heartbeat with its glow fading behind it. Off is a
-/// flatline, and it holds still so that an idle panel costs nothing.
-priv fn paint_ekg(on: bool, t: ui.Time, mut c: ui.canvas.Ctx) {
-    let mid: f32 = 27.0
-    if !on {
-        let st = ui.canvas.StrokeStyle { width: 2.0, ink: slab_hot(), caps: ui.CAP_ROUND }
-        c.line(pt(1.0, mid), pt(INNER - 1.0, mid), st)
-        return
-    }
-    let tall: f32 = 22.0
-    let low = ui.Color.srgb(0x4a, 0x12, 0x1c, 1.0)
-    let tail: f32 = 170.0
-    let head = t.cycle_ms(SWEEP_MS) * (INNER + tail)
-    let step: f32 = 1.5
-    let x: f32 = 1.0
-    while x + step < INNER {
-        let behind = head - x
-        let glow: f32 = if behind < 0.0 || behind > tail { 0.0 } else { 1.0 - behind / tail }
-        let ink = ui.Color.mix_srgb(low, red(), glow)
-        c.line(pt(x, mid - beat(x) * tall), pt(x + step, mid - beat(x + step) * tall), ui.canvas.StrokeStyle { width: 2.0, ink, caps: ui.CAP_ROUND })
-        x += step
-    }
-    if head < INNER - 3.0 {
-        let at = pt(head, mid - beat(head) * tall)
-        c.line(at, at.translate(0.1, 0.0), ui.canvas.StrokeStyle { width: 5.0, ink: ink(), caps: ui.CAP_ROUND })
-    }
-}
-
-priv fn paint_check(on: bool, mut c: ui.canvas.Ctx) {
-    if on { paint_slab(13.0, 13.0, red(), mut c) } else { paint_slab(13.0, 13.0, slab_hot(), mut c) }
-    if on {
-        let st = ui.canvas.StrokeStyle { width: 1.8, ink: ground(), caps: ui.CAP_ROUND }
-        c.line(pt(3.6, 6.8), pt(5.8, 9.2), st)
-        c.line(pt(5.8, 9.2), pt(9.6, 4.2), st)
-    }
-}
-
-pub fn panel_fonts(dir: str) -> ui.app.FontSet {
-    let fonts = ui.app.FontSet.new()
-    fonts.add(ANTON, "$dir/anton.woff2")
-    fonts.add(MONO, "$dir/openmono-kinky-400.woff2")
-    fonts.add(MONO_BOLD, "$dir/openmono-bold-latin.woff2")
-    fonts
+/// What pressing the spot called `id` does right now.
+pub fn press(f: Face, id: Command) -> Option<Command> {
+    for s in spots(f) { if s.id == id { return .Some(s.command) } }
+    .None
 }

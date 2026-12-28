@@ -1,116 +1,91 @@
-/// Blood Pressure: a menu bar app that keeps a Mac awake. This file is the way in: the panel's
-/// window and loop, and the C functions AppKit calls. `ui` owns the event loop, and AppKit's
-/// callbacks for the icon, the timer and links arrive through it.
+/// Blood Pressure: a menu bar app that keeps a Mac awake. This file is the way in: the program,
+/// and the C functions macOS calls, each of which wires up services and hands over.
 namespace pressure
 
-pub const PANEL_TITLE: str = "Blood Pressure Panel"
-/// Time between frames of the heartbeat.
-priv const TRACE_MS: i64 = 66
-/// A click on the icon can first take focus from the open panel, which closes it. A click this
-/// soon after that means "close", not "open again".
-priv const CLOSE_GRACE_MS: i64 = 250
-
-@c_fn("pressure_clicked")
-pub fn on_clicked(this: Obj, _cmd: Sel, _button: Obj) {
-    provide { Kit, PowerKit, std.Unsafe } { clicked(this) }
-}
-
-@c_fn("pressure_timer_fired")
-pub fn on_timer_fired(this: Obj, _cmd: Sel, _timer: Obj) {
-    provide { Kit, PowerKit, std.Unsafe } { timer_fired(this) }
-}
-
-@c_fn("pressure_asked_to_quit")
-pub fn on_asked_to_quit(this: Obj, _cmd: Sel, _event: Obj, _reply: Obj) {
-    provide { Kit, std.Unsafe } { asked_to_quit(this) }
-}
-
-@c_fn("pressure_open_link")
-pub fn on_open_link(this: Obj, _cmd: Sel, event: Obj, _reply: Obj) {
-    provide { Kit, PowerKit, std.Unsafe } { open_link(this, event) }
-}
-
-pub struct Panel {
-    face: Face
-    open: bool = false
-    dressed: bool = false
-    had_focus: bool = false
-    closed_at_ms: i64 = 0
-    read_at_ms: i64 = 0
-    at: Option<ui.app.Point> = .None
-}
-
-pub fn main() -> u8 {
-    provide { Kit, PowerKit, std.Unsafe, ui.WindowHost } {
-        let ends: [i32; 2] = [0, 0]
-        if Kit.pipe(mut ends) != 0 { return 1 }
-        let ear = ends[0]
-        let this = launch(ends[1])
-
-        let r = ui.app.Runner.open<ui.app.Main, Msg>()
-        defer r.close()
-        r.set_quit_policy(.Explicit)
-        let dir = match Kit.resource_path(Kit.main_bundle(Kit.bundle_class())) {
-            .Some(path) => Kit.utf8(path) ?? "."
-            .None => "."
-        }
-        r.set_fonts(panel_fonts(dir))
-
-        let p = Panel { face: face(this) }
-        while r.next(
-            mut p,
-            { p, mut sh =>
-                let size = ui.app.Size { w: PANEL_W, h: PANEL_H }
-                sh.window_with(ui.app.MAIN, PANEL_TITLE, ui.app.WindowSpec { kind: .FloatingPanel { size, origin: p.at, visible: p.open } })
-                sh.on_change({ info => .Focus { on: info.focused } })
-                sh.fd(ear, .Icon)
-                // The trace only moves while it is on screen and awake.
-                if p.open { sh.every("tick", std.time.millis(if p.face.on { TRACE_MS } else { 1000 }), .Tick) }
-            },
-            { _, p, mut v => draw_panel(p.face, mut v) },
-            { mut p, move msg, mut cmds =>
-                match move msg {
-                    .Icon => {
-                        let heard: [u8; 16] = [0; 16]
-                        let _ = Kit.read_fd(ear, mut heard, 16)
-                        if heard[0] == QUIT_BELL {
-                            cmds.quit()
-                        } else if p.open {
-                            p.open = false
-                        } else if now_ms() - p.closed_at_ms > CLOSE_GRACE_MS {
-                            p.at = panel_origin(this)
-                            p.had_focus = false
-                            p.open = true
-                        }
-                    }
-                    .Focus { on } => {
-                        if on { p.had_focus = true } else if p.open && p.had_focus {
-                            p.open = false
-                            p.closed_at_ms = now_ms()
-                        }
-                    }
-                    .Hide => p.open = false
-                    // Most ticks only move the trace. Reading the state asks macOS about the login item.
-                    .Tick => if now_ms() - p.read_at_ms < 1000 { return }
-                    .Do { command } => {
-                        match command {
-                            .Quit => cmds.quit()
-                            _ => perform(this, command)
-                        }
-                    }
-                }
-                p.face = face(this)
-                p.read_at_ms = now_ms()
-            },
-        ) {
-            if !p.dressed && r.is_open(ui.app.MAIN) {
-                dress_panel(this)
-                p.dressed = true
-            }
-        }
-        perform(this, .Stop)
-        0
+@c_fn("pressure_launch")
+pub fn on_launch(_ctx: Option<std.ffi.Ptr<u8>>) {
+    provide { Kit, PowerKit, Pen, std.Unsafe } {
+        launch()
+        Kit.run(shared_app())
     }
 }
 
-priv fn now_ms() -> i64 needs { Kit } { (Kit.now() * 1000.0).to_i64() }
+@c_fn("pressure_clicked")
+pub fn on_clicked(this: Obj, _cmd: Sel, _button: Obj) {
+    provide { Kit, PowerKit, Pen, std.Unsafe } { clicked(this) }
+}
+
+@c_fn("pressure_pressed")
+pub fn on_pressed(this: Obj, _cmd: Sel, button: Obj) {
+    provide { Kit, PowerKit, Pen, std.Unsafe } { pressed(this, button) }
+}
+
+@c_fn("pressure_open_urls")
+pub fn on_open_urls(this: Obj, _cmd: Sel, _app: Obj, urls: Obj) {
+    provide { Kit, PowerKit, Pen, std.Unsafe } { open_urls(this, urls) }
+}
+
+@c_fn("pressure_quitting")
+pub fn on_quitting(this: Obj, _cmd: Sel, _note: Obj) {
+    provide { Kit, PowerKit, Pen, std.Unsafe } { perform(this, .Stop) }
+}
+
+/// The session's end, a wake from sleep or a change to the clock.
+@c_fn("pressure_timer_fired")
+pub fn on_timer_fired(this: Obj, _cmd: Sel, _what: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { recheck(this) }
+}
+
+@c_fn("pressure_power_changed")
+pub fn on_power_changed(this: Obj) {
+    provide { Kit, PowerKit, std.Unsafe } { recheck(this) }
+}
+
+@c_fn("pressure_trace_tick")
+pub fn on_trace_tick(this: Obj, _cmd: Sel, _timer: Obj) {
+    provide { Kit, std.Unsafe } { trace_tick(this) }
+}
+
+@c_fn("pressure_close_panel")
+pub fn on_lost_focus(this: Obj, _cmd: Sel, _note: Obj) {
+    provide { Kit, Pen, std.Unsafe } { close_panel(this) }
+}
+
+@c_fn("pressure_escaped")
+pub fn on_escaped(window: Obj, _cmd: Sel, _sender: Option<Obj>) {
+    provide { Kit, Pen, std.Unsafe } { escaped(window) }
+}
+
+@c_fn("pressure_mouse")
+pub fn on_mouse(view: Obj, _cmd: Sel, event: Obj) {
+    provide { Kit, std.Unsafe } { mouse(view, event) }
+}
+
+@c_fn("pressure_draw_panel")
+pub fn on_draw_panel(view: Obj, _cmd: Sel) {
+    provide { Kit, Pen, std.Unsafe } { draw_panel(view) }
+}
+
+@c_fn("pressure_draw_trace")
+pub fn on_draw_trace(view: Obj, _cmd: Sel) {
+    provide { Kit, Pen, std.Unsafe } { draw_trace(view) }
+}
+
+@c_fn("pressure_yes")
+pub fn on_yes(_this: Obj, _cmd: Sel) -> bool { true }
+
+/// The exception guard does two jobs: it reports an Objective-C exception instead of crashing, and
+/// it makes the compiler mark the binary as Objective-C, without which no selector resolves.
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Kit, objc.TryRuntime, objc.Runtime } {
+        try {
+            objc.try_c_fn(Kit.launch_fn(), 0)?
+            0
+        } catch {
+            objc.Exception { name, reason } => {
+                std.sys.Stdio.eprintln("Blood Pressure: $name: $reason")
+                1
+            }
+        }
+    }
+}

@@ -1,21 +1,37 @@
-/// Renders the panel to a file, for looking at the design:
-/// `blood build pressure.preview.main -o preview && ./preview --headless-render out.png --frames 60`
-/// Set PANEL=off for the off state.
+/// Renders the panel to a file at 2x, for looking at the design:
+/// `blood build pressure.preview.main -o build/preview && build/preview out.png [off]`
 namespace pressure.preview
 
+priv extern service Bitmap {
+    fn space(name: pressure.Obj) -> pressure.Obj = "CGColorSpaceCreateWithName"
+    fn new_context(data: Option<std.ffi.Ptr<u8>>, w: u64, h: u64, bits: u64, row: u64, space: pressure.Obj, info: u32) -> pressure.Obj = "CGBitmapContextCreate"
+    fn image(context: pressure.Obj) -> pressure.Obj = "CGBitmapContextCreateImage"
+    fn shift(context: pressure.Obj, x: f64, y: f64) = "CGContextTranslateCTM"
+    fn scale(context: pressure.Obj, x: f64, y: f64) = "CGContextScaleCTM"
+    @objc("graphicsContextWithCGContext:flipped:") fn wrap(class: pressure.Obj, context: pressure.Obj, flipped: bool) -> pressure.Obj
+    @objc("setCurrentContext:") fn use_context(class: pressure.Obj, context: pressure.Obj)
+    @objc_class("NSBitmapImageRep") fn rep_class() -> pressure.Obj
+    @objc("initWithCGImage:") fn init_rep(rep: pressure.Obj, image: pressure.Obj) -> pressure.Obj
+    @objc("representationUsingType:properties:") fn encode(rep: pressure.Obj, kind: u64, properties: pressure.Obj) -> pressure.Obj
+    @objc("writeToFile:atomically:") fn save(data: pressure.Obj, path: pressure.Obj, whole: bool) -> bool
+}
+
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host } {
-        let off = try { std.os.env("PANEL")? == "off" } catch { _ => false }
-        let r = ui.app.Runner.open<ui.app.Main, pressure.Msg>()
-        defer r.close()
-        r.set_fonts(pressure.panel_fonts("widget/fonts"))
-        let s = if off { pressure.Face {} } else { pressure.Face { on: true, minutes: 60, until: "until 5:16 PM", left: "42m left" } }
-        while r.next(
-            mut s,
-            { _, mut sh => sh.window(ui.app.MAIN, "Panel", pressure.PANEL_W, pressure.PANEL_H) },
-            { _, s, mut v => pressure.draw_panel(s, mut v) },
-            { mut _s, move _msg, mut _cmds => },
-        ) {}
-        0
+    provide { std.sys.Host, pressure.Kit, pressure.Pen, Bitmap } {
+        let args = std.os.args()
+        if args.is_empty() { return 2 }
+        let on = args.len() == 1
+        let premultiplied: u32 = 1
+        let c = Bitmap.new_context(.None, 600, 724, 8, 0, Bitmap.space(pressure.ns("kCGColorSpaceSRGB")), premultiplied)
+        Bitmap.shift(c, 0.0, 724.0)
+        Bitmap.scale(c, 2.0, -2.0)
+        Bitmap.use_context(pressure.Pen.context_class(), Bitmap.wrap(pressure.Pen.context_class(), c, true))
+        let f = if on { pressure.Face { on: true, minutes: 60, until: "until 5:16 PM", left: "42m left" } } else { pressure.Face {} }
+        pressure.paint_panel(f, .None, pressure.open_fonts("widget/fonts"))
+        Bitmap.shift(c, pressure.TRACE_X, pressure.TRACE_Y)
+        pressure.paint_trace(on, 110.0)
+        let rep = Bitmap.init_rep(pressure.Kit.alloc(Bitmap.rep_class()), Bitmap.image(c))
+        let png: u64 = 4
+        if Bitmap.save(Bitmap.encode(rep, png, pressure.Pen.dictionary(pressure.Pen.dictionary_class())), pressure.ns(args[0]), true) { 0 } else { 1 }
     }
 }

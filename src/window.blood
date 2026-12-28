@@ -1,0 +1,225 @@
+/// The panel's window. It's made when the icon is clicked and freed when it closes, so a closed panel
+/// costs nothing. The look is drawn; transparent AppKit buttons over it take the clicks, and
+/// give the keyboard and VoiceOver something real to hold.
+namespace pressure
+
+/// Time between frames of the heartbeat, in seconds.
+priv const FRAME: f64 = 0.066
+/// A click on the icon first takes focus from the open panel, which closes it. A click this soon
+/// after that means "close", not "open again".
+priv const CLOSE_GRACE: f64 = 0.25
+
+@derive(Copy)
+pub struct Panel {
+    window: Obj
+    view: Obj
+    trace: Obj
+    fonts: Fonts
+    /// Runs only while the trace moves.
+    ticker: Option<Obj>
+    hot: Option<Command>
+    /// The minutes left on show, to notice when they change.
+    left: i64
+}
+
+/// Registers the classes AppKit calls back into. Called once.
+pub fn make_panel_classes() needs { Kit } {
+    let event = c"v@:@"
+    let draw = c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}"
+    if Kit.new_class(Kit.panel_class(), c"BloodPressurePanel", 0) is .Some(window) {
+        // Without a title bar a window refuses the keyboard unless told otherwise.
+        let _ = Kit.add_answer(window, Kit.sel(c"canBecomeKeyWindow"), Kit.yes_fn(), c"B@:")
+        let _ = Kit.add_method_nil(window, Kit.sel(c"cancelOperation:"), Kit.escaped_fn(), event)
+        Kit.register_class(window)
+    }
+    if Kit.new_class(Kit.view_class(), c"BloodPressureView", 0) is .Some(view) {
+        let _ = Kit.add_answer(view, Kit.sel(c"isFlipped"), Kit.yes_fn(), c"B@:")
+        let _ = Kit.add_method_0(view, Kit.sel(c"drawRect:"), Kit.draw_panel_fn(), draw)
+        let _ = Kit.add_method(view, Kit.sel(c"mouseMoved:"), Kit.mouse_fn(), event)
+        let _ = Kit.add_method(view, Kit.sel(c"mouseExited:"), Kit.mouse_fn(), event)
+        Kit.register_class(view)
+    }
+    if Kit.new_class(Kit.view_class(), c"BloodPressureTrace", 0) is .Some(trace) {
+        let _ = Kit.add_answer(trace, Kit.sel(c"isFlipped"), Kit.yes_fn(), c"B@:")
+        let _ = Kit.add_method_0(trace, Kit.sel(c"drawRect:"), Kit.draw_trace_fn(), draw)
+        Kit.register_class(trace)
+    }
+}
+
+priv fn class_named(name: std.ffi.CStr) -> Obj needs { Kit } { Kit.find_class(name) ?? Kit.view_class() }
+
+pub fn toggle_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+    let s = load(this)
+    if s.panel is .Some(_) {
+        close_panel(this)
+    } else if Kit.now() - s.closed_at > CLOSE_GRACE {
+        open_panel(this)
+    }
+}
+
+priv fn open_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+    let s = load(this)
+    s.login = login_is_on()
+    let borderless_and_nonactivating: u64 = 128
+    let buffered: u64 = 2
+    let window = Kit.init_window(Kit.alloc(class_named(c"BloodPressurePanel")), panel_frame(s.status_item), borderless_and_nonactivating, buffered, false)
+    Kit.set_released_when_closed(window, false)
+    Kit.set_hides(window, false)
+    Kit.set_opaque(window, false)
+    Kit.set_background(window, Pen.clear(Pen.color_class()))
+    Kit.set_shadow(window, true)
+    // Above other windows, on whichever space or full-screen app is showing.
+    let status_level: i64 = 25
+    let this_space_and_full_screen: u64 = 0x102
+    Kit.set_level(window, status_level)
+    Kit.set_collection(window, this_space_and_full_screen)
+    // Menus appear at once, without a zoom, and so should this.
+    let no_animation: i64 = 2
+    Kit.set_animation(window, no_animation)
+    Kit.set_title(window, ns("Blood Pressure"))
+
+    let view = Kit.autorelease(Kit.init_view(Kit.alloc(class_named(c"BloodPressureView")), objc.CgRect.new(0.0, 0.0, PANEL_W, PANEL_H)))
+    let trace = Kit.autorelease(Kit.init_view(Kit.alloc(class_named(c"BloodPressureTrace")), objc.CgRect.new(TRACE_X, TRACE_Y, TRACE_W, TRACE_H)))
+    Kit.add_subview(view, trace)
+    // Moves and exits, whichever app is active, over all of the view that shows.
+    let hover: u64 = 0x283
+    Kit.add_tracking(view, Kit.autorelease(Kit.init_tracking(Kit.alloc(Kit.tracking_class()), objc.CgRect.zero(), hover, view, .None)))
+    for spot in spots(Face {}) { add_button(view, this, spot) }
+    Kit.set_ax_element(view, true)
+    Kit.set_ax_role(view, ns("AXGroup"))
+    Kit.set_content(window, view)
+    Kit.set_delegate(window, .Some(this))
+
+    s.panel = .Some(Panel { window, view, trace, fonts: open_fonts(font_dir()), ticker: .None, hot: .None, left: 0 })
+    store(this, s)
+    refresh_panel(this)
+    Kit.show(window, .None)
+    // The shadow follows what has been drawn, so draw first.
+    Kit.display(window)
+    Kit.invalidate_shadow(window)
+}
+
+priv fn add_button(view: Obj, this: Obj, s: Spot) needs { Kit } {
+    let button = Kit.autorelease(Kit.init_view(Kit.alloc(Kit.button_class()), objc.CgRect.new(s.x, s.y, s.w, s.h)))
+    let push: u64 = 7
+    let push_on_push_off: u64 = 1
+    let checkbox: u64 = 3
+    Kit.set_button_type(button, match s.look {
+        .Check => checkbox
+        .Word => push
+        .Slab => if s.id == .Stop { push } else { push_on_push_off }
+    })
+    Kit.set_title(button, ns(s.label))
+    Kit.set_transparent(button, true)
+    Kit.set_tag(button, s.id.to_tag())
+    Kit.set_target(button, this)
+    Kit.set_action(button, Kit.sel(c"pressed:"))
+    Kit.add_subview(view, button)
+}
+
+/// The app and the widget share one copy of the fonts, in the widget's bundle.
+priv fn font_dir() -> str needs { Kit } {
+    let base = match Kit.resource_path(Kit.main_bundle(Kit.bundle_class())) {
+        .Some(path) => Kit.utf8(path) ?? "."
+        .None => "."
+    }
+    "$base/../PlugIns/PressureWidget.appex/Contents/Resources"
+}
+
+/// Centred under the icon, and kept on its screen.
+priv fn panel_frame(status_item: Obj) -> objc.CgRect needs { Kit } {
+    let at = objc.CgRect.new(0.0, 0.0, PANEL_W, PANEL_H)
+    let .Some(button) = Kit.status_button(status_item) else { return at }
+    let .Some(window) = Kit.view_window(button) else { return at }
+    let icon = Kit.window_frame(window)
+    at.origin.x = icon.origin.x + (icon.size.width - PANEL_W) / 2.0
+    at.origin.y = icon.origin.y - PANEL_H - 6.0
+    if Kit.screen(window) is .Some(screen) {
+        let room = Kit.visible_frame(screen)
+        let right = room.origin.x + room.size.width - PANEL_W - 6.0
+        if at.origin.x > right { at.origin.x = right }
+        if at.origin.x < room.origin.x + 6.0 { at.origin.x = room.origin.x + 6.0 }
+    }
+    at
+}
+
+/// Shows the current state, if there is a panel to show it on.
+pub fn refresh_panel(this: Obj) needs { Kit, std.Unsafe } {
+    let s = load(this)
+    let .Some(p) = s.panel else { return }
+    let on = s.model.is_on()
+    if on && p.ticker is .None {
+        p.ticker = .Some(schedule(this, c"traceTick:", FRAME, 0.01, true))
+    } else if !on {
+        if p.ticker is .Some(ticker) { Kit.invalidate(ticker) }
+        p.ticker = .None
+    }
+    p.left = minutes_left(s.model)
+    s.panel = .Some(p)
+    store(this, s)
+
+    let f = face(this)
+    for spot in spots(f) {
+        if Kit.child(p.view, spot.id.to_tag()) is .Some(button) { Kit.set_state(button, if spot.lit { 1 } else { 0 }) }
+    }
+    Kit.set_ax_label(p.view, ns("${if f.on { "Awake" } else { "Off" }}, ${f.until} ${f.left}"))
+    Kit.redraw(p.view, true)
+    Kit.redraw(p.trace, true)
+}
+
+pub fn trace_tick(this: Obj) needs { Kit, std.Unsafe } {
+    let s = load(this)
+    let .Some(p) = s.panel else { return }
+    if minutes_left(s.model) != p.left { refresh_panel(this) } else { Kit.redraw(p.trace, true) }
+}
+
+pub fn close_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+    let s = load(this)
+    let .Some(p) = s.panel else { return }
+    // Hiding the window takes its focus, which calls this again, so forget it first.
+    s.panel = .None
+    s.closed_at = Kit.now()
+    store(this, s)
+    if p.ticker is .Some(ticker) { Kit.invalidate(ticker) }
+    Kit.set_delegate(p.window, .None)
+    Kit.hide(p.window, .None)
+    close_fonts(p.fonts)
+    // One of its own buttons may be what closed it, so it goes once this event is over.
+    let _ = Kit.autorelease(p.window)
+}
+
+/// The controller behind a view: the delegate of its window.
+priv fn owner(view: Obj) -> Option<Obj> needs { Kit } {
+    match Kit.view_window(view) {
+        .Some(window) => Kit.delegate(window)
+        .None => .None
+    }
+}
+
+pub fn draw_panel(view: Obj) needs { Kit, Pen, std.Unsafe } {
+    let .Some(this) = owner(view) else { return }
+    if load(this).panel is .Some(p) { paint_panel(face(this), p.hot, p.fonts) }
+}
+
+pub fn draw_trace(view: Obj) needs { Kit, Pen, std.Unsafe } {
+    let .Some(this) = owner(view) else { return }
+    paint_trace(load(this).model.is_on(), sweep(Kit.now()))
+}
+
+/// Lights whatever is under the pointer.
+pub fn mouse(view: Obj, event: Obj) needs { Kit, std.Unsafe } {
+    let .Some(this) = owner(view) else { return }
+    let s = load(this)
+    let .Some(p) = s.panel else { return }
+    let at = Kit.event_point(event)
+    let hot = spot_at(Face {}, at.x, PANEL_H - at.y)
+    if hot == p.hot { return }
+    p.hot = hot
+    s.panel = .Some(p)
+    store(this, s)
+    Kit.redraw(view, true)
+}
+
+pub fn escaped(window: Obj) needs { Kit, Pen, std.Unsafe } {
+    if Kit.delegate(window) is .Some(this) { close_panel(this) }
+}
