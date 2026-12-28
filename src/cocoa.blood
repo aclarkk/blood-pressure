@@ -22,26 +22,19 @@ pub extern service Kit {
     fn load_library(path: std.ffi.CStr, mode: i32) -> Option<Obj> = "dlopen"
     fn now() -> f64 = "CFAbsoluteTimeGetCurrent"
 
-    @objc_class("NSAlert") fn alert_class() -> Obj
     @objc_class("NSApplication") fn app_class() -> Obj
     @objc_class("NSDate") fn date_class() -> Obj
     @objc_class("NSDateFormatter") fn formatter_class() -> Obj
     @objc_class("NSImage") fn image_class() -> Obj
-    @objc_class("NSMenu") fn menu_class() -> Obj
-    @objc_class("NSMenuItem") fn item_class() -> Obj
     @objc_class("NSObject") fn object_class() -> Obj
     @objc_class("NSRunLoop") fn run_loop_class() -> Obj
     @objc_class("NSStatusBar") fn status_bar_class() -> Obj
     @objc_class("NSString") fn string_class() -> Obj
-    @objc_class("NSTextField") fn text_field_class() -> Obj
     @objc_class("NSTimer") fn timer_class() -> Obj
     @objc_class("NSUserDefaults") fn defaults_class() -> Obj
     @objc_class("SMAppService") fn app_service_class() -> Obj
 
-    @objc("alloc") fn alloc(class: Obj) -> Obj
-    @objc("init") fn init(obj: Obj) -> Obj
     @objc("retain") fn retain(obj: Obj) -> Obj
-    @objc("release") fn release(obj: Obj)
     @objc("stringWithUTF8String:") fn string(class: Obj, text: std.ffi.CStr) -> Obj
     @objc("UTF8String") fn utf8(string: Obj) -> Option<str>
 
@@ -65,8 +58,6 @@ pub extern service Kit {
 
     @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
     @objc("setActivationPolicy:") fn set_activation_policy(app: Obj, policy: i64) -> bool
-    @objc("activateIgnoringOtherApps:") fn activate(app: Obj, ignoring_others: bool)
-    @objc("run") fn run(app: Obj)
     @objc("terminate:") fn terminate(app: Obj, sender: Option<Obj>)
     @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
     @objc("type") fn event_type(event: Obj) -> u64
@@ -76,37 +67,14 @@ pub extern service Kit {
     @objc("statusItemWithLength:") fn status_item(bar: Obj, length: f64) -> Obj
     @objc("button") fn status_button(item: Obj) -> Option<Obj>
     @objc("sendActionOn:") fn send_action_on(button: Obj, events: u64) -> i64
-    @objc("performClick:") fn perform_click(button: Obj, sender: Option<Obj>)
     @objc("setImage:") fn set_image(button: Obj, image: Option<Obj>)
     @objc("setToolTip:") fn set_tooltip(button: Obj, text: Obj)
     @objc("imageWithSystemSymbolName:accessibilityDescription:")
     fn symbol(class: Obj, name: Obj, description: Obj) -> Option<Obj>
 
-    @objc("setMenu:") fn set_menu(item: Obj, menu: Option<Obj>)
-    @objc("setDelegate:") fn set_delegate(owner: Obj, delegate: Obj)
-    @objc("setAutoenablesItems:") fn set_autoenables(menu: Obj, automatic: bool)
-    @objc("removeAllItems") fn remove_all_items(menu: Obj)
-    @objc("addItem:") fn add_item(menu: Obj, item: Obj)
-    @objc("addItemWithTitle:action:keyEquivalent:")
-    fn add_titled(menu: Obj, title: Obj, action: Sel, key: Obj) -> Obj
-    @objc("separatorItem") fn separator(class: Obj) -> Obj
     @objc("setTarget:") fn set_target(control: Obj, target: Obj)
     @objc("setAction:") fn set_action(control: Obj, action: Sel)
-    @objc("setEnabled:") fn set_enabled(item: Obj, enabled: bool)
-    @objc("setState:") fn set_state(item: Obj, state: i64)
-    @objc("setTag:") fn set_tag(item: Obj, tag: i64)
-    @objc("tag") fn tag(item: Obj) -> i64
 
-    @objc("setMessageText:") fn alert_title(alert: Obj, text: Obj)
-    @objc("setInformativeText:") fn alert_details(alert: Obj, text: Obj)
-    @objc("addButtonWithTitle:") fn alert_button(alert: Obj, title: Obj) -> Obj
-    @objc("setAccessoryView:") fn alert_view(alert: Obj, view: Obj)
-    @objc("window") fn alert_window(alert: Obj) -> Obj
-    @objc("setInitialFirstResponder:") fn set_first_responder(window: Obj, view: Obj)
-    @objc("runModal") fn alert_run(alert: Obj) -> i64
-    @objc("initWithFrame:") fn init_frame(view: Obj, move frame: objc.CgRect) -> Obj
-    @objc("setStringValue:") fn set_text(field: Obj, text: Obj)
-    @objc("setPlaceholderString:") fn set_placeholder(field: Obj, text: Obj)
     @objc("stringValue") fn text(field: Obj) -> Obj
 
     @objc("mainAppService") fn main_app_service(class: Obj) -> Obj
@@ -115,17 +83,37 @@ pub extern service Kit {
     @objc("unregisterAndReturnError:") fn service_unregister(service: Obj, mut error: Option<Obj>) -> bool
     @objc("openSystemSettingsLoginItems") fn open_login_settings(class: Obj)
 
-    @objc("firstObject") fn first(array: Obj) -> Option<Obj>
-    @objc("absoluteString") fn url_text(url: Obj) -> Obj
+    fn pipe(mut fds: [i32]) -> i32 = "pipe"
+    fn write_fd(fd: i32, bytes: [u8], count: u64) -> i64 = "write"
+    fn read_fd(fd: i32, mut bytes: [u8], count: u64) -> i64 = "read"
+    @objc_class("NSAppleEventManager") fn event_manager_class() -> Obj
+    @objc("sharedAppleEventManager") fn event_manager(class: Obj) -> Obj
+    @objc("setEventHandler:andSelector:forEventClass:andEventID:")
+    fn set_event_handler(manager: Obj, target: Obj, action: Sel, class: u32, id: u32)
+    @objc("paramDescriptorForKeyword:") fn event_param(event: Obj, keyword: u32) -> Option<Obj>
+    @objc_class("NSBundle") fn bundle_class() -> Obj
+    @objc("mainBundle") fn main_bundle(class: Obj) -> Obj
+    @objc("resourcePath") fn resource_path(bundle: Obj) -> Option<Obj>
+    @objc("frame") fn window_frame(window: Obj) -> objc.CgRect
+    @objc("window") fn view_window(view: Obj) -> Option<Obj>
+    @objc("windows") fn windows(app: Obj) -> Obj
+    @objc("title") fn window_title(window: Obj) -> Obj
+    @objc("count") fn length(array: Obj) -> u64
+    @objc("objectAtIndex:") fn item(array: Obj, index: u64) -> Obj
+    @objc("contentView") fn content_view(window: Obj) -> Obj
+    @objc("layer") fn layer(view: Obj) -> Option<Obj>
+    @objc("setCornerRadius:") fn set_corner_radius(layer: Obj, radius: f64)
+    @objc("setMasksToBounds:") fn set_masks(layer: Obj, on: bool)
+    @objc("setHasShadow:") fn set_shadow(window: Obj, on: bool)
+    @objc("setAnimationBehavior:") fn set_animation(window: Obj, behavior: i64)
+    @objc("invalidateShadow") fn invalidate_shadow(window: Obj)
+
     /// `+[PressureWidget reload]`, from `widget/Reload.swift`.
     @objc("reload") fn reload_widget(class: Obj)
 
-    @c_symbol("pressure_launch") fn launch_fn() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
     @c_symbol("pressure_clicked") fn clicked_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
-    @c_symbol("pressure_chosen") fn chosen_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
-    @c_symbol("pressure_menu_opening") fn menu_opening_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
-    @c_symbol("pressure_open_urls") fn open_urls_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
-    @c_symbol("pressure_quitting") fn quitting_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("pressure_asked_to_quit") fn asked_to_quit_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
+    @c_symbol("pressure_open_link") fn open_link_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
     @c_symbol("pressure_timer_fired") fn timer_fired_fn() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
 }
 

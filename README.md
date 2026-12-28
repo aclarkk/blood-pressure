@@ -12,14 +12,19 @@
 
 Your Mac wants to sleep. Your build isn't done. Click the drop.
 
+<div align="center">
+<img src="assets/panel.png" alt="The Blood Pressure panel. Awake: a red heartbeat trace and the 1 hour button lit. Off: a grey flatline." width="560">
+</div>
+
 Blood Pressure is a menu bar app and a widget, written in [Blood](https://github.com/anomalyco/blood).
-It's under 1 MB. No Dock icon, no account, no analytics, no network code at all.
+It's about 2 MB. No Dock icon, no account, no analytics, no network code at all.
 
 > [!WARNING]
 > **Blood is early pre-alpha, and this is a v0.1 built on it.** Closing the lid still puts a MacBook to sleep.
 
-- **Pick a time.** 15 minutes, 30 minutes, 1 hour, or indefinitely. **Custom…** takes `45m`, `2h` or `1h 30m`.
-- **Or don't.** Right-click the drop to turn it on or off. Filled means awake.
+- **Pick a time.** 15 minutes, 30 minutes, 1 hour, or indefinitely. It lights up red. Click it again to stop.
+- **Check the pulse.** Awake has a heartbeat. Off is a flatline.
+- **Or don't open it.** Right-click the drop to turn it on or off. Filled means awake.
 - **Let the screen sleep.** The Mac keeps working in the dark.
 - **Won't bleed you dry.** It stops at 20% battery. Start it below 20% and it keeps going, because you asked.
 - **Starts at login** if you want. It never turns itself on.
@@ -123,9 +128,11 @@ test "a battery dropping to the limit ends the session and says why" {
 |---|---|
 | [`src/logic.blood`](src/logic.blood) | Every decision. Tested in [`logic_tests.blood`](src/logic_tests.blood) |
 | [`src/power.blood`](src/power.blood) | IOKit power assertions and battery level |
-| [`src/app.blood`](src/app.blood) | The drop, the menu and the timer |
+| [`src/app.blood`](src/app.blood) | The drop, the session and the timer |
+| [`src/panel.blood`](src/panel.blood) | The panel, drawn with Blood's own [`ui`](https://github.com/anomalyco/blood/tree/HEAD/pkg/ui). Tested in [`panel_tests.blood`](src/panel_tests.blood) |
+| [`src/preview.blood`](src/preview.blood) | Renders the panel to a PNG |
 | [`src/cocoa.blood`](src/cocoa.blood) | AppKit, called straight from Blood |
-| [`src/main.blood`](src/main.blood) | The way in |
+| [`src/main.blood`](src/main.blood) | The way in, and the panel's window |
 | [`widget/`](widget) | Swift. WidgetKit takes nothing else. Change `Press.swift` and you run `metadata.sh`, which needs full Xcode |
 
 ```sh

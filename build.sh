@@ -14,6 +14,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
 cp assets/icon.icns "$app/Contents/Resources/icon.icns"
+# The panel and the widget each load the fonts from their own bundle.
+cp widget/fonts/* "$app/Contents/Resources/"
 cp widget/Info.plist "$widget/Contents/Info.plist"
 cp widget/fonts/* "$widget/Contents/Resources/"
 cp -R widget/Metadata.appintents "$widget/Contents/Resources/"

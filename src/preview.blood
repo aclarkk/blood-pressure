@@ -1,0 +1,21 @@
+/// Renders the panel to a file, for looking at the design:
+/// `blood build pressure.preview.main -o preview && ./preview --headless-render out.png --frames 60`
+/// Set PANEL=off for the off state.
+namespace pressure.preview
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host } {
+        let off = try { std.os.env("PANEL")? == "off" } catch { _ => false }
+        let r = ui.app.Runner.open<ui.app.Main, pressure.Msg>()
+        defer r.close()
+        r.set_fonts(pressure.panel_fonts("widget/fonts"))
+        let s = if off { pressure.Face {} } else { pressure.Face { on: true, minutes: 60, until: "until 5:16 PM", left: "42m left" } }
+        while r.next(
+            mut s,
+            { _, mut sh => sh.window(ui.app.MAIN, "Panel", pressure.PANEL_W, pressure.PANEL_H) },
+            { _, s, mut v => pressure.draw_panel(s, mut v) },
+            { mut _s, move _msg, mut _cmds => },
+        ) {}
+        0
+    }
+}

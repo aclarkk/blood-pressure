@@ -102,7 +102,7 @@ test "custom durations that make no sense" {
 }
 
 test "every command survives the trip through a menu tag" {
-    let all: Vec<Command> = [.Forever, .Timed { minutes: 15 }, .Stop, .Toggle, .Custom, .ToggleDisplaySleep, .ToggleLowBattery, .ToggleLogin, .Quit]
+    let all: Vec<Command> = [.Forever, .Timed { minutes: 15 }, .Stop, .Toggle, .ToggleDisplaySleep, .ToggleLowBattery, .ToggleLogin, .Quit]
     for c in all { assert Command.from_tag(c.to_tag()) == .Some(c) }
     assert Command.from_tag(-99) is .None
 }

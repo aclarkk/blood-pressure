@@ -2,10 +2,8 @@
 /// the model, then `sync` the Mac to it.
 namespace pressure
 
-priv const STATE_ON: i64 = 1
 priv const RIGHT_MOUSE_UP: u64 = 4
 priv const CONTROL_KEY: u64 = 0x40000
-priv const ALERT_FIRST_BUTTON: i64 = 1000
 priv const LOGIN_ENABLED: i64 = 1
 priv const LOGIN_NEEDS_APPROVAL: i64 = 2
 
@@ -17,11 +15,10 @@ pub struct State {
     assertion: u32
     timer: Option<Obj>
     status_item: Obj
-    menu: Obj
+    /// Written to when the icon is clicked or macOS asks the app to quit, which wakes the panel's loop.
+    bell: i32
 }
 
-// Alerts and menus run nested event loops, in which other callbacks load and store too. Never
-// keep a loaded `State` across `alert_run` or `perform_click`.
 priv fn load(this: Obj) -> State needs { Kit, std.Unsafe } {
     std.ffi.MutPtr.from_raw<State>(Kit.instance_bytes(this).raw()).read()
 }
@@ -30,7 +27,7 @@ priv fn store(this: Obj, s: State) needs { Kit, std.Unsafe } {
     std.ffi.MutPtr.from_raw<State>(Kit.instance_bytes(this).raw()).write(s)
 }
 
-pub fn launch() needs { Kit, PowerKit, std.Unsafe } {
+pub fn launch(bell: i32) -> Obj needs { Kit, PowerKit, std.Unsafe } {
     let accessory: i64 = 1
     let _ = Kit.set_activation_policy(shared_app(), accessory)
 
@@ -43,22 +40,20 @@ pub fn launch() needs { Kit, PowerKit, std.Unsafe } {
         Kit.set_action(button, Kit.sel(c"clicked:"))
         let _ = Kit.send_action_on(button, left_and_right_up)
     }
-    // Links arrive through the application's delegate.
-    Kit.set_delegate(shared_app(), this)
+    // Links from the widget and scripts arrive as Apple events: `ui` owns the application's delegate.
+    let get_url: u32 = 0x4755524C
+    Kit.set_event_handler(Kit.event_manager(Kit.event_manager_class()), this, Kit.sel(c"openLink:reply:"), get_url, get_url)
     // The widget is optional: a bare binary outside the app bundle runs without it.
     let lazy: i32 = 1
     let _ = Kit.load_library(c"@executable_path/../Frameworks/libPressureWidget.dylib", lazy)
-
-    let menu = Kit.init(Kit.alloc(Kit.menu_class()))
-    Kit.set_autoenables(menu, false)
-    Kit.set_delegate(menu, this)
 
     let defaults = Kit.defaults(Kit.defaults_class())
     let model = Model {
         allow_display_sleep: Kit.get_bool(defaults, ns("allowDisplaySleep"))
         stop_on_low_battery: !Kit.get_bool(defaults, ns("ignoreLowBattery"))
     }
-    sync(this, State { model, held: .Nothing, assertion: 0, timer: .None, status_item, menu })
+    sync(this, State { model, held: .Nothing, assertion: 0, timer: .None, status_item, bell })
+    this
 }
 
 /// Builds the Objective-C class AppKit calls back into, and its one instance.
@@ -66,11 +61,9 @@ priv fn make_controller() -> Obj needs { Kit } {
     let class = Kit.new_class(Kit.object_class(), c"BloodPressureController", 0) ?? Kit.object_class()
     let types = c"v@:@"
     let _ = Kit.add_method(class, Kit.sel(c"clicked:"), Kit.clicked_fn(), types)
-    let _ = Kit.add_method(class, Kit.sel(c"chosen:"), Kit.chosen_fn(), types)
-    let _ = Kit.add_method(class, Kit.sel(c"menuNeedsUpdate:"), Kit.menu_opening_fn(), types)
     let _ = Kit.add_method(class, Kit.sel(c"timerFired:"), Kit.timer_fired_fn(), types)
-    let _ = Kit.add_method(class, Kit.sel(c"applicationWillTerminate:"), Kit.quitting_fn(), types)
-    let _ = Kit.add_method_2(class, Kit.sel(c"application:openURLs:"), Kit.open_urls_fn(), c"v@:@@")
+    let _ = Kit.add_method_2(class, Kit.sel(c"askedToQuit:reply:"), Kit.asked_to_quit_fn(), c"v@:@@")
+    let _ = Kit.add_method_2(class, Kit.sel(c"openLink:reply:"), Kit.open_link_fn(), c"v@:@@")
     Kit.register_class(class)
     Kit.new_instance(class, std.mem.size_of<State>())
 }
@@ -110,7 +103,7 @@ priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
         let name = if s.model.is_on() { "drop.fill" } else { "drop" }
         let status = status_text(s.model, at)
         Kit.set_image(button, Kit.symbol(Kit.image_class(), ns(name), ns("Blood Pressure: $status")))
-        Kit.set_tooltip(button, ns("$status\nClick for options, right-click to turn on or off"))
+        Kit.set_tooltip(button, ns("$status\nClick to open, right-click to turn on or off"))
     }
     share(s.model.session)
     store(this, s)
@@ -157,78 +150,92 @@ pub fn clicked(this: Obj) needs { Kit, PowerKit, std.Unsafe } {
         perform(this, .Toggle)
         return
     }
-    let s = load(this)
-    // The menu is attached only while it is open; otherwise a right-click would open it too.
-    Kit.set_menu(s.status_item, .Some(s.menu))
-    if Kit.status_button(s.status_item) is .Some(button) { Kit.perform_click(button, .None) }
-    Kit.set_menu(s.status_item, .None)
+    let _ = Kit.write_fd(load(this).bell, b"!", 1)
 }
 
-pub fn open_urls(this: Obj, urls: Obj) needs { Kit, PowerKit, std.Unsafe } {
-    let .Some(url) = Kit.first(urls) else { return }
-    let .Some(command) = Command.from_url(Kit.utf8(Kit.url_text(url)) ?? "") else { return }
+/// What the panel should show right now.
+pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
+    let m = load(this).model
+    let at = now()
+    let f = Face {
+        on: m.is_on()
+        forever: m.session == .Forever
+        minutes: m.session.picked_minutes()
+        display_sleep: m.allow_display_sleep
+        low_battery: m.stop_on_low_battery
+        login: login_status() == LOGIN_ENABLED
+    }
+    match m.session {
+        .Forever => f.until = "until you stop it"
+        .Timed { end, .. } => {
+            f.until = "until ${clock_text(end)}"
+            f.left = "${duration_text(end - at)} left"
+        }
+        .Off => match m.note {
+            .Nothing => f.until = "this Mac can sleep"
+            .LowBattery => f.until = "stopped at low battery"
+            .Refused => f.until = "macOS said no"
+        }
+    }
+    f
+}
+
+/// Where the panel's bottom left corner goes: centred under the icon, and kept on screen.
+pub fn panel_origin(this: Obj) -> Option<ui.app.Point> needs { Kit, std.Unsafe } {
+    let .Some(button) = Kit.status_button(load(this).status_item) else { return .None }
+    let .Some(window) = Kit.view_window(button) else { return .None }
+    let icon = Kit.window_frame(window)
+    let x = icon.origin.x + icon.size.width / 2.0 - PANEL_W.to_f64() / 2.0
+    let y = icon.origin.y - PANEL_H.to_f64() - 6.0
+    .Some(ui.app.Point.new(x.to_f32(), y.to_f32()))
+}
+
+/// `ui` makes a square, plain panel, gives the app a Dock icon, and in Blood 0.0.25 answers a quit
+/// request by hiding the panel, which would hold up logging out. This undoes all three.
+pub fn dress_panel(this: Obj) needs { Kit } {
+    let accessory: i64 = 1
+    let _ = Kit.set_activation_policy(shared_app(), accessory)
+    let core_event: u32 = 0x61657674
+    let quit: u32 = 0x71756974
+    Kit.set_event_handler(Kit.event_manager(Kit.event_manager_class()), this, Kit.sel(c"askedToQuit:reply:"), core_event, quit)
+    let all = Kit.windows(shared_app())
+    for i in 0..Kit.length(all) {
+        let window = Kit.item(all, i)
+        if (Kit.utf8(Kit.window_title(window)) ?? "") == PANEL_TITLE {
+            if Kit.layer(Kit.content_view(window)) is .Some(layer) {
+                Kit.set_corner_radius(layer, 14.0)
+                Kit.set_masks(layer, true)
+            }
+            // Menus appear at once, without a zoom, and so should this.
+            let no_animation: i64 = 2
+            Kit.set_animation(window, no_animation)
+            Kit.set_shadow(window, true)
+            Kit.invalidate_shadow(window)
+        }
+    }
+}
+
+/// Rings the bell with this instead of a click.
+pub const QUIT_BELL: u8 = 'q'
+
+pub fn asked_to_quit(this: Obj) needs { Kit, std.Unsafe } { let _ = Kit.write_fd(load(this).bell, b"q", 1) }
+
+pub fn open_link(this: Obj, event: Obj) needs { Kit, PowerKit, std.Unsafe } {
+    let direct_object: u32 = 0x2D2D2D2D
+    let .Some(link) = Kit.event_param(event, direct_object) else { return }
+    let .Some(command) = Command.from_url(Kit.utf8(Kit.text(link)) ?? "") else { return }
     perform(this, command)
 }
 
 pub fn timer_fired(this: Obj) needs { Kit, PowerKit, std.Unsafe } { sync(this, load(this)) }
 
-pub fn fill_menu(this: Obj) needs { Kit, std.Unsafe } {
-    let s = load(this)
-    let m = s.model
-    Kit.remove_all_items(s.menu)
-
-    let status = Kit.add_titled(s.menu, ns(status_text(m, now())), Kit.sel(c"chosen:"), ns(""))
-    Kit.set_enabled(status, false)
-    if m.is_on() { add(this, s.menu, "Turn Off", .Stop, false) }
-    divide(s.menu)
-
-    let chosen: i64 = match m.session {
-        .Timed { minutes, .. } => minutes
-        _ => 0
-    }
-    add(this, s.menu, "Keep Awake Indefinitely", .Forever, m.session == .Forever)
-    let is_preset = false
-    for minutes in presets() {
-        if minutes == chosen { is_preset = true }
-        add(this, s.menu, preset_title(minutes), .Timed { minutes }, minutes == chosen)
-    }
-    add(this, s.menu, "Custom…", .Custom, chosen > 0 && !is_preset)
-    divide(s.menu)
-
-    add(this, s.menu, "Allow Display to Sleep", .ToggleDisplaySleep, m.allow_display_sleep)
-    add(this, s.menu, "Stop at $LOW_BATTERY% Battery", .ToggleLowBattery, m.stop_on_low_battery)
-    add(this, s.menu, "Start at Login", .ToggleLogin, login_status() == LOGIN_ENABLED)
-    divide(s.menu)
-    add(this, s.menu, "Quit Blood Pressure", .Quit, false)
-}
-
-priv fn add(this: Obj, menu: Obj, title: str, command: Command, checked: bool) needs { Kit } {
-    let item = Kit.add_titled(menu, ns(title), Kit.sel(c"chosen:"), ns(""))
-    Kit.set_target(item, this)
-    Kit.set_tag(item, command.to_tag())
-    if checked { Kit.set_state(item, STATE_ON) }
-}
-
-priv fn divide(menu: Obj) needs { Kit } { Kit.add_item(menu, Kit.separator(Kit.item_class())) }
-
-pub fn chosen(this: Obj, item: Obj) needs { Kit, PowerKit, std.Unsafe } {
-    let .Some(command) = Command.from_tag(Kit.tag(item)) else { return }
-    perform(this, command)
-}
-
 pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, std.Unsafe } {
-    // Asked before loading: the alert runs its own event loop.
-    let custom: Option<i64> = if command == .Custom { ask_minutes() } else { .None }
     let s = load(this)
     match command {
         .Forever => s.model.start(.Forever)
         .Timed { minutes } => s.model.start_timed(minutes, now())
         .Stop => s.model.stop(.Nothing)
         .Toggle => if s.model.is_on() { s.model.stop(.Nothing) } else { s.model.start(.Forever) }
-        .Custom => {
-            let .Some(minutes) = custom else { return }
-            s.model.start_timed(minutes, now())
-        }
         .ToggleDisplaySleep => {
             s.model.allow_display_sleep = !s.model.allow_display_sleep
             save("allowDisplaySleep", s.model.allow_display_sleep)
@@ -251,31 +258,6 @@ pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, std.Unsafe } 
 
 priv fn save(key: str, value: bool) needs { Kit } {
     Kit.set_bool(Kit.defaults(Kit.defaults_class()), value, ns(key))
-}
-
-/// Asks until the answer makes sense or the user cancels.
-priv fn ask_minutes() -> Option<i64> needs { Kit } {
-    let details = "For example 45m, 2h or 1h 30m."
-    while true {
-        let alert = Kit.init(Kit.alloc(Kit.alert_class()))
-        defer Kit.release(alert)
-        let frame = objc.CgRect { origin: objc.CgPoint { x: 0.0, y: 0.0 }, size: objc.CgSize { width: 230.0, height: 24.0 } }
-        let field = Kit.init_frame(Kit.alloc(Kit.text_field_class()), move frame)
-        defer Kit.release(field)
-        Kit.set_placeholder(field, ns("1h 30m"))
-        Kit.alert_title(alert, ns("Keep this Mac awake for how long?"))
-        Kit.alert_details(alert, ns(details))
-        let _ = Kit.alert_button(alert, ns("Start"))
-        let _ = Kit.alert_button(alert, ns("Cancel"))
-        Kit.alert_view(alert, field)
-        Kit.set_first_responder(Kit.alert_window(alert), field)
-        Kit.activate(shared_app(), true)
-        if Kit.alert_run(alert) != ALERT_FIRST_BUTTON { return .None }
-        let answer = parse_minutes(Kit.utf8(Kit.text(field)) ?? "")
-        if answer is .Some { return answer }
-        details = "That wasn't a length of time up to a week. Try 45m, 2h or 1h 30m."
-    }
-    .None
 }
 
 priv fn login_status() -> i64 needs { Kit } {
