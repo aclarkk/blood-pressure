@@ -17,6 +17,8 @@ pub struct Panel {
     fonts: Fonts
     /// Runs only while the trace moves.
     ticker: Option<Obj>
+    /// When the trace last started moving, so each run begins at the left edge.
+    began: f64
     hot: Option<Command>
     /// The minutes left on show, to notice when they change.
     left: i64
@@ -90,7 +92,7 @@ priv fn open_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
     Kit.set_content(window, view)
     Kit.set_delegate(window, .Some(this))
 
-    s.panel = .Some(Panel { window, view, trace, fonts: open_fonts(font_dir()), ticker: .None, hot: .None, left: 0 })
+    s.panel = .Some(Panel { window, view, trace, fonts: open_fonts(font_dir()), ticker: .None, began: 0.0, hot: .None, left: 0 })
     store(this, s)
     refresh_panel(this)
     Kit.show(window, .None)
@@ -149,6 +151,7 @@ pub fn refresh_panel(this: Obj) needs { Kit, std.Unsafe } {
     let .Some(p) = s.panel else { return }
     let on = s.model.is_on()
     if on && p.ticker is .None {
+        p.began = Kit.now()
         p.ticker = .Some(schedule(this, c"traceTick:", FRAME, 0.01, true))
     } else if !on {
         if p.ticker is .Some(ticker) { Kit.invalidate(ticker) }
@@ -203,7 +206,8 @@ pub fn draw_panel(view: Obj) needs { Kit, Pen, std.Unsafe } {
 
 pub fn draw_trace(view: Obj) needs { Kit, Pen, std.Unsafe } {
     let .Some(this) = owner(view) else { return }
-    paint_trace(load(this).model.is_on(), sweep(Kit.now()))
+    let s = load(this)
+    if s.panel is .Some(p) { paint_trace(s.model.is_on(), sweep(Kit.now() - p.began)) }
 }
 
 /// Lights whatever is under the pointer.
