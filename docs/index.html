@@ -159,19 +159,21 @@ footer p + p { margin-top: 8px; }
     <div><dt>Let the screen sleep</dt><dd>The Mac keeps working in the dark.</dd></div>
     <div><dt>Won't bleed you dry</dt><dd>It stops at 20% battery. Start it below 20% and it keeps going, because you asked.</dd></div>
     <div><dt>Lets go when it dies</dt><dd>macOS drops the hold the moment the app exits, even after a crash.</dd></div>
-    <div><dt>Keeps to itself</dt><dd>About 630 KB. No Dock icon, no account, no analytics, no network code at all.</dd></div>
+    <div><dt>Keeps to itself</dt><dd>Under 1 MB. No Dock icon, no account, no analytics, no network code at all.</dd></div>
   </dl>
 </section>
 
 <section class="wrap two">
   <div>
-    <h2>Scripts can click it too</h2>
-    <p>Every widget button sends the app a link. Your scripts, Shortcuts and launchers get the same ones.</p>
+    <h2>Your agent can use it too</h2>
+    <p>The app comes with a command. It keeps the Mac up for exactly as long as a job takes, and lets go when the job exits, even if it crashed. There's nothing to turn off.</p>
+    <p>The panel shows who's keeping it up, and TURN OFF still wins. <a href="https://github.com/aclarkk/blood-pressure#scripts-and-agents">Set it up in one line.</a></p>
   </div>
-<pre tabindex="0" aria-label="Example commands"><code>open -g bloodpressure://on      <i># until you stop it</i>
-open -g bloodpressure://1h30m   <i># or 45m, or 2h</i>
-open -g bloodpressure://toggle
-open -g bloodpressure://off</code></pre>
+<pre tabindex="0" aria-label="Example commands"><code>pressure run make everything   <i># until it exits</i>
+pressure while 4821            <i># until that one exits</i>
+pressure on 1h30m              <i># same as the button</i>
+pressure status --json
+pressure off</code></pre>
 </section>
 
 <section class="wrap two">
