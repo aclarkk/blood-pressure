@@ -1,11 +1,14 @@
 #!/bin/sh
 # Builds "build/Blood Pressure.app". Needs Blood and the Xcode Command Line Tools.
 # Set SIGN_ID to a Developer ID to sign for distribution; the default signature is ad hoc.
+# release.sh also sets VERSION and BUILD_NUMBER; without them the Info.plists are used as they are.
 set -eu
 cd "$(dirname "$0")"
 
 blood=$(command -v blood || echo "$HOME/.blood/bin/blood")
 sign_id=${SIGN_ID:--}
+# Build with the version package.blood names. A newer Blood refuses an older pin unless told to.
+export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-$(sed -n 's/^    toolchain: "\(.*\)"$/\1/p' package.blood)}"
 app="build/Blood Pressure.app"
 widget="$app/Contents/PlugIns/PressureWidget.appex"
 target=arm64-apple-macos15.0
@@ -15,6 +18,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resourc
 cp Info.plist "$app/Contents/Info.plist"
 cp assets/icon.icns "$app/Contents/Resources/icon.icns"
 cp widget/Info.plist "$widget/Contents/Info.plist"
+for plist in "$app/Contents/Info.plist" "$widget/Contents/Info.plist"; do
+    if [ -n "${VERSION:-}" ]; then plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"; fi
+    if [ -n "${BUILD_NUMBER:-}" ]; then plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$plist"; fi
+done
 # The one copy of the fonts. The panel reads them from here too; the sandboxed widget can only read its own.
 cp widget/fonts/* "$widget/Contents/Resources/"
 cp -R widget/Metadata.appintents "$widget/Contents/Resources/"
