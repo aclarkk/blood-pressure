@@ -2,6 +2,7 @@
 // Blood. It decides nothing: it shows the session the app shared, and its buttons pass links to the
 // app (see Press.swift here and `Command.from_url` in src/logic.blood).
 import AppIntents
+import AppKit
 import SwiftUI
 import WidgetKit
 
@@ -10,7 +11,11 @@ enum Session: Equatable {
 
     // Written by `share` in src/app.blood.
     static func current() -> Session {
-        let app = "app.bloodpressure" as CFString
+        let id = "app.bloodpressure"
+        // An app that crashed or was forced to quit leaves its last session behind, but macOS has
+        // already let the Mac sleep.
+        if NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty { return .off }
+        let app = id as CFString
         CFPreferencesAppSynchronize(app)
         let shared = CFPreferencesCopyAppValue("session" as CFString, app) as? Int ?? 0
         if shared == -1 { return .forever }
@@ -40,7 +45,9 @@ struct Provider: TimelineProvider {
         let session = Session.current()
         var entries = [Entry(date: .now, session: session)]
         if case .until(let end, _) = session { entries.append(Entry(date: end, session: .off)) }
-        completion(Timeline(entries: entries, policy: .never))
+        // The app asks for a redraw at every change, except when it dies. While it should be awake, look
+        // again now and then; more often than this and macOS starts rationing.
+        completion(Timeline(entries: entries, policy: session.isOn ? .after(.now + 30 * 60) : .never))
     }
 }
 
