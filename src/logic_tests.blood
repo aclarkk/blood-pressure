@@ -126,7 +126,74 @@ test "the widget knows which length was picked" {
 }
 
 test "the widget sees one number" {
-    assert Session.Off.to_shared() == 0
-    assert Session.Forever.to_shared() == -1
-    assert (Session.Timed { minutes: 1, end: 60 }).to_shared() == 60
+    let m = Model {}
+    assert m.to_shared() == 0
+    assert m.add_job(4821)
+    assert m.to_shared() == -2
+    m.start(.Forever)
+    assert m.to_shared() == -1
+    m.start_timed(1, 0)
+    assert m.to_shared() == 60
+}
+
+test "the Mac stays awake until the last job exits" {
+    let m = Model {}
+    assert m.add_job(4821) && m.add_job(4822)
+    assert m.hold() == .Display && m.time_left(0) is .None
+    m.end_job(4821)
+    assert m.is_on() && m.jobs.has(4822) && !m.jobs.has(4821)
+    m.end_job(999)
+    assert m.is_on()
+    m.end_job(4822)
+    assert !m.is_on() && m.hold() == .Nothing
+}
+
+test "a job and a session don't end each other" {
+    let m = Model {}
+    m.start(.Forever)
+    assert m.add_job(4821)
+    m.end_job(4821)
+    assert m.session == .Forever
+    m.start_timed(15, 0)
+    assert m.add_job(4821)
+    m.tick(900, PLUGGED_IN)
+    assert m.session == .Off && m.is_on()
+}
+
+test "turning it off ends the jobs too, and so does a low battery" {
+    let m = Model {}
+    assert m.add_job(4821)
+    m.stop(.Nothing)
+    assert !m.is_on()
+    assert m.add_job(4821)
+    m.tick(0, draining(50))
+    m.tick(30, draining(20))
+    assert !m.is_on() && m.note == .LowBattery
+}
+
+test "a job that joins a session doesn't put off its battery limit" {
+    let m = Model {}
+    m.start(.Forever)
+    m.tick(0, draining(50))
+    assert m.add_job(4821)
+    m.tick(30, draining(20))
+    assert !m.is_on()
+}
+
+test "jobs count once each and there's a limit" {
+    let m = Model {}
+    for pid in 100..116i64 { assert m.add_job(pid) }
+    assert !m.add_job(200)
+    assert m.add_job(100)
+    assert m.jobs.count == 16
+    for pid in 100..116i64 { m.end_job(pid) }
+    assert !m.is_on()
+}
+
+test "links can name a process, but not one that never exits" {
+    assert Command.from_url("bloodpressure://while/4821") == .Some(.While { pid: 4821 })
+    assert Command.from_url("bloodpressure://while/4821/") == .Some(.While { pid: 4821 })
+    for word in ["", "0", "1", "-5", "99999", "123456", "48a", "4821/2", " 48"] {
+        assert Command.from_url("bloodpressure://while/$word") is .None
+    }
 }

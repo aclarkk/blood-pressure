@@ -1,0 +1,122 @@
+/// Reads the `pressure` command's arguments. No system calls, so the tests can try them all.
+namespace pressure
+
+@derive(Eq, Show)
+pub enum Ask {
+    /// Awake for this many minutes, or until turned off when it's 0.
+    On { minutes: i64 }
+    Off
+    While { pid: i64 }
+    Run { argv: Vec<str> }
+    Status { json: bool }
+    Help
+    /// Not understood, and why.
+    Bad { why: str }
+}
+
+pub const USAGE: str = "Keeps this Mac awake, through the Blood Pressure app in the menu bar.
+
+usage:
+  pressure run [--] COMMAND [ARG...]   stay awake until COMMAND exits, and exit as it did
+  pressure while PID                   stay awake until that process exits
+  pressure on [TIME]                   stay awake for 45m, 2h or 1h30m, or until turned off
+  pressure off                         turn it off for everyone: the user and every job
+  pressure status [--json]             say whether it's on, until when and for which jobs
+
+Scripts and agents should use `run` or `while`. They let go by themselves, even after a crash,
+and never end anyone else's session, so there is nothing to turn off afterwards.
+
+exit status:
+  0    done (`status` exits 0 whether it's on or off)
+  1    the app didn't answer, or refused
+  2    bad usage
+  127  `run` couldn't find COMMAND; otherwise `run` exits as COMMAND does
+
+If the app can't be reached, `run` warns on stderr and runs COMMAND anyway."
+
+pub fn read_args(args: Vec<str>) -> Ask {
+    if args.is_empty() { return .Help }
+    let word: view str = args[0]
+    let extra = args.len() - 1
+    if word == "run" {
+        let from: u64 = if extra > 0 && args[1] == "--" { 2 } else { 1 }
+        if from >= args.len() { return .Bad { why: "run what? Try: pressure run make" } }
+        let argv: Vec<str> = []
+        for i in from..args.len() { argv.push(args[i].clone()) }
+        return .Run { argv }
+    }
+    if word == "help" || word == "--help" || word == "-h" { return .Help }
+    if extra == 1 && (args[1] == "--help" || args[1] == "-h") { return .Help }
+    if word == "status" {
+        if extra == 0 { return .Status { json: false } }
+        if extra == 1 && args[1] == "--json" { return .Status { json: true } }
+        return .Bad { why: "status takes only --json" }
+    }
+    if word == "off" { return if extra == 0 { .Off } else { .Bad { why: "off takes nothing else" } } }
+    if word == "on" {
+        if extra == 0 { return .On { minutes: 0 } }
+        if extra > 1 { return .Bad { why: "on takes one time, such as 1h30m" } }
+        return match parse_minutes(args[1]) {
+            .Some(minutes) => .On { minutes }
+            .None => .Bad { why: "'${args[1]}' isn't a time. Try 45m, 2h or 1h30m, up to a week" }
+        }
+    }
+    if word == "while" {
+        if extra != 1 { return .Bad { why: "while takes one process id" } }
+        return match parse_pid(args[1]) {
+            .Some(pid) => .While { pid }
+            .None => .Bad { why: "'${args[1]}' isn't a process id that can end" }
+        }
+    }
+    .Bad { why: "there's no '$word'. Try: pressure --help" }
+}
+
+/// What the app last shared, read back by `status`.
+pub struct Report {
+    pub running: bool = false
+    /// As in `Model.to_shared`.
+    pub session: i64 = 0
+    pub note: i64 = 0
+    pub jobs: Vec<Job> = []
+}
+
+@derive(Eq, Show)
+pub struct Job { pub pid: i64, pub name: str }
+
+/// Seconds between 1970 and 2001, where macOS starts counting.
+priv const EPOCH: i64 = 978307200
+
+/// What the app shared goes stale if it dies, and so does a time that has passed.
+pub fn Report.is_on(r: Report, now: i64) -> bool {
+    r.running && (r.session == -1 || r.session > now || !r.jobs.is_empty())
+}
+
+pub fn Report.has(r: Report, pid: i64) -> bool {
+    for job in r.jobs { if job.pid == pid { return true } }
+    false
+}
+
+pub fn Report.to_json(r: Report, now: i64) -> str {
+    let on = r.is_on(now)
+    let timed = on && r.session > now
+    let session = if !on { "off" } else if timed { "timed" } else if r.session == -1 { "indefinite" } else { "off" }
+    let until = if timed { "\"${std.time.format_rfc3339(std.time.Timestamp { ns: (r.session + EPOCH) * 1000000000 })}\"" } else { "null" }
+    let reason = if on || !r.running { "null" } else if r.note == 1 { "\"low_battery\"" } else if r.note == 2 { "\"refused\"" } else { "null" }
+    let jobs = ""
+    if on {
+        for i in 0..r.jobs.len() {
+            jobs = "$jobs${if i > 0 { "," } else { "" }}{\"pid\":${r.jobs[i].pid},\"name\":${std.json.encode(r.jobs[i].name)}}"
+        }
+    }
+    "{\"awake\":$on,\"session\":\"$session\",\"until\":$until,\"jobs\":[$jobs],\"stopped_by\":$reason,\"app_running\":${r.running}}"
+}
+
+pub fn Report.to_text(r: Report, now: i64) -> str {
+    if !r.running { return "off: Blood Pressure isn't running" }
+    if !r.is_on(now) {
+        return if r.note == 1 { "off: stopped at low battery" } else if r.note == 2 { "off: macOS refused to stay awake" } else { "off: this Mac can sleep" }
+    }
+    let text = if r.session == -1 { "awake: until turned off" } else if r.session > now { "awake: ${duration_text(r.session - now)} left" } else { "awake" }
+    for job in r.jobs { text = "$text\n  until ${job.name} (${job.pid}) exits" }
+    text
+}

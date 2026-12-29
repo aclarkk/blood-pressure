@@ -50,7 +50,7 @@ pub fn make_panel_classes() needs { Kit } {
 
 priv fn class_named(name: std.ffi.CStr) -> Obj needs { Kit } { Kit.find_class(name) ?? Kit.view_class() }
 
-pub fn toggle_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+pub fn toggle_panel(this: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     let s = load(this)
     if s.panel is .Some(_) {
         close_panel(this)
@@ -59,7 +59,7 @@ pub fn toggle_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
     }
 }
 
-priv fn open_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+priv fn open_panel(this: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     let s = load(this)
     s.login = login_is_on()
     let borderless_and_nonactivating: u64 = 128
@@ -146,7 +146,7 @@ priv fn panel_frame(status_item: Obj) -> objc.CgRect needs { Kit } {
 }
 
 /// Shows the current state, if there is a panel to show it on.
-pub fn refresh_panel(this: Obj) needs { Kit, std.Unsafe } {
+pub fn refresh_panel(this: Obj) needs { Kit, JobKit, std.Unsafe } {
     let s = load(this)
     let .Some(p) = s.panel else { return }
     let on = s.model.is_on()
@@ -170,13 +170,13 @@ pub fn refresh_panel(this: Obj) needs { Kit, std.Unsafe } {
     Kit.redraw(p.trace, true)
 }
 
-pub fn trace_tick(this: Obj) needs { Kit, std.Unsafe } {
+pub fn trace_tick(this: Obj) needs { Kit, JobKit, std.Unsafe } {
     let s = load(this)
     let .Some(p) = s.panel else { return }
     if minutes_left(s.model) != p.left { refresh_panel(this) } else { Kit.redraw(p.trace, true) }
 }
 
-pub fn close_panel(this: Obj) needs { Kit, Pen, std.Unsafe } {
+pub fn close_panel(this: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     let s = load(this)
     let .Some(p) = s.panel else { return }
     // Hiding the window takes its focus, which calls this again, so forget it first.
@@ -199,12 +199,12 @@ priv fn owner(view: Obj) -> Option<Obj> needs { Kit } {
     }
 }
 
-pub fn draw_panel(view: Obj) needs { Kit, Pen, std.Unsafe } {
+pub fn draw_panel(view: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     let .Some(this) = owner(view) else { return }
     if load(this).panel is .Some(p) { paint_panel(face(this), p.hot, p.fonts) }
 }
 
-pub fn draw_trace(view: Obj) needs { Kit, Pen, std.Unsafe } {
+pub fn draw_trace(view: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     let .Some(this) = owner(view) else { return }
     let s = load(this)
     if s.panel is .Some(p) { paint_trace(s.model.is_on(), sweep(Kit.now() - p.began)) }
@@ -224,6 +224,6 @@ pub fn mouse(view: Obj, event: Obj) needs { Kit, std.Unsafe } {
     Kit.redraw(view, true)
 }
 
-pub fn escaped(window: Obj) needs { Kit, Pen, std.Unsafe } {
+pub fn escaped(window: Obj) needs { Kit, JobKit, Pen, std.Unsafe } {
     if Kit.delegate(window) is .Some(this) { close_panel(this) }
 }

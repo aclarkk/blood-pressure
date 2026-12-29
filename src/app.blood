@@ -20,6 +20,8 @@ pub struct State {
     /// Set while any session runs.
     power: Option<Obj>
     status_item: Obj
+    /// Where macOS says that a job has exited. Set from the first one on.
+    queue: Option<i32>
     panel: Option<Panel>
     closed_at: f64
     login: bool
@@ -33,7 +35,7 @@ pub fn store(this: Obj, s: State) needs { Kit, std.Unsafe } {
     std.ffi.MutPtr.from_raw<State>(Kit.instance_bytes(this).raw()).write(s)
 }
 
-pub fn launch() needs { Kit, PowerKit, std.Unsafe } {
+pub fn launch() needs { Kit, PowerKit, JobKit, std.Unsafe } {
     let accessory: i64 = 1
     let _ = Kit.set_activation_policy(shared_app(), accessory)
 
@@ -60,6 +62,7 @@ pub fn launch() needs { Kit, PowerKit, std.Unsafe } {
         timer: .None
         power: .None
         status_item
+        queue: .None
         panel: .None
         closed_at: 0.0
         login: false
@@ -88,7 +91,7 @@ priv fn make_controller() -> Obj needs { Kit } {
 }
 
 /// Makes the Mac match the model, then saves the state.
-priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
+priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, JobKit, std.Unsafe } {
     let s = from
     let at = now()
     s.model.tick(at, read_battery())
@@ -133,16 +136,29 @@ priv fn sync(this: Obj, from: State) needs { Kit, PowerKit, std.Unsafe } {
         }
         s.shown = .Some(s.model)
     }
-    share(s.model.session)
+    share(s.model)
     store(this, s)
     refresh_panel(this)
 }
 
-/// Tells the widget about a change of session. Redraws are rationed by macOS, so only then.
-priv fn share(session: Session) needs { Kit } {
+/// Tells the `pressure` command about the jobs, and the widget about a change of session. Redraws
+/// are rationed by macOS, so only then.
+priv fn share(m: Model) needs { Kit } {
     let defaults = Kit.defaults(Kit.defaults_class())
-    let value = session.to_shared()
-    let minutes = session.picked_minutes()
+    let value = m.to_shared()
+    let minutes = m.session.picked_minutes()
+    let jobs = ""
+    for i in 0..m.jobs.count { jobs = "$jobs ${m.jobs.pids[i]}" }
+    let note: i64 = match m.note { .Nothing => 0, .LowBattery => 1, .Refused => 2 }
+    let shared_jobs = match Kit.get_text(defaults, ns("jobs")) {
+        .Some(text) => Kit.utf8(text) ?? ""
+        .None => ""
+    }
+    if shared_jobs != jobs || Kit.get_int(defaults, ns("note")) != note {
+        Kit.set_text(defaults, ns(jobs), ns("jobs"))
+        Kit.set_int(defaults, note, ns("note"))
+        let _ = Kit.flush(defaults)
+    }
     if Kit.get_int(defaults, ns("session")) == value && Kit.get_int(defaults, ns("minutes")) == minutes { return }
     Kit.set_int(defaults, minutes, ns("minutes"))
     Kit.set_int(defaults, value, ns("session"))
@@ -166,15 +182,15 @@ priv fn status_text(m: Model) -> str needs { Kit } {
     match m.session {
         .Forever => "Awake until you turn it off"
         .Timed { end, .. } => "Awake until ${clock_text(end)}"
-        .Off => match m.note {
+        .Off => if m.jobs.count > 0 { "Awake for ${if m.jobs.count == 1 { "a job" } else { "${m.jobs.count} jobs" }}" } else { match m.note {
             .Nothing => "Off: this Mac can sleep"
             .LowBattery => "Off: stopped at low battery"
             .Refused => "Off: macOS refused to stay awake"
-        }
+        } }
     }
 }
 
-pub fn clicked(this: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
+pub fn clicked(this: Obj) needs { Kit, PowerKit, JobKit, Pen, std.Unsafe } {
     let wants_toggle = match Kit.current_event(shared_app()) {
         .Some(event) => Kit.event_type(event) == RIGHT_MOUSE_UP || (Kit.event_modifiers(event) & CONTROL_KEY) != 0
         .None => false
@@ -183,7 +199,7 @@ pub fn clicked(this: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
 }
 
 /// What the panel should show right now.
-pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
+pub fn face(this: Obj) -> Face needs { Kit, JobKit, std.Unsafe } {
     let s = load(this)
     let m = s.model
     let at = now()
@@ -196,18 +212,39 @@ pub fn face(this: Obj) -> Face needs { Kit, std.Unsafe } {
         login: s.login
     }
     match m.session {
-        .Forever => f.until = "until you stop it"
+        .Forever => {
+            f.until = "until you stop it"
+            if m.jobs.count > 0 { f.left = "and for ${jobs_text(m.jobs)}" }
+        }
         .Timed { end, .. } => {
             f.until = "until ${clock_text(end)}"
             f.left = "${duration_text(end - at)} left"
+            if m.jobs.count > 0 { f.left = "${f.left} + ${jobs_text(m.jobs)}" }
         }
-        .Off => match m.note {
+        .Off => if m.jobs.count > 0 { f.until = "for ${jobs_text(m.jobs)}" } else { match m.note {
             .Nothing => f.until = "this Mac can sleep"
             .LowBattery => f.until = "stopped at low battery"
             .Refused => f.until = "macOS said no"
-        }
+        } }
     }
     f
+}
+
+/// "make", or "make + 2" when there are more. The name is looked up when it's shown, because
+/// `pressure run` turns into the program it runs.
+priv fn jobs_text(j: Jobs) -> str needs { JobKit } {
+    // The most that fits beside "quit" with the longest time and count.
+    let first = job_name(j.pids[0], 13)
+    if j.count == 1 { first } else { "$first + ${j.count - 1}" }
+}
+
+/// Some jobs have exited. `file` is what macOS reported it through; it has to be asked again.
+pub fn jobs_ended(this: Obj, file: Obj) needs { Kit, PowerKit, JobKit, std.Unsafe } {
+    let s = load(this)
+    let .Some(queue) = s.queue else { return }
+    while next_ended(queue) is .Some(pid) { s.model.end_job(pid) }
+    listen_again(file)
+    sync(this, s)
 }
 
 /// Whole minutes left in a timed session, rounded up as `duration_text` does.
@@ -218,21 +255,21 @@ pub fn minutes_left(m: Model) -> i64 needs { Kit } {
     }
 }
 
-pub fn pressed(this: Obj, button: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
+pub fn pressed(this: Obj, button: Obj) needs { Kit, PowerKit, JobKit, Pen, std.Unsafe } {
     let .Some(id) = Command.from_tag(Kit.tag(button)) else { return }
     if press(face(this), id) is .Some(command) { perform(this, command) }
 }
 
-pub fn open_urls(this: Obj, urls: Obj) needs { Kit, PowerKit, Pen, std.Unsafe } {
+pub fn open_urls(this: Obj, urls: Obj) needs { Kit, PowerKit, JobKit, Pen, std.Unsafe } {
     for i in 0..Kit.length(urls) {
         if Command.from_url(Kit.utf8(Kit.url_text(Kit.item(urls, i))) ?? "") is .Some(command) { perform(this, command) }
     }
 }
 
 /// Something outside the app changed; see if the session should go on.
-pub fn recheck(this: Obj) needs { Kit, PowerKit, std.Unsafe } { sync(this, load(this)) }
+pub fn recheck(this: Obj) needs { Kit, PowerKit, JobKit, std.Unsafe } { sync(this, load(this)) }
 
-pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, Pen, std.Unsafe } {
+pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, JobKit, Pen, std.Unsafe } {
     let s = load(this)
     match command {
         .Forever => s.model.start(.Forever)
@@ -252,6 +289,11 @@ pub fn perform(this: Obj, command: Command) needs { Kit, PowerKit, Pen, std.Unsa
             // Asking may have run other events, so start from the state as it is now.
             s = load(this)
             s.login = login_is_on()
+        }
+        .While { pid } => {
+            let (queue, running) = watch_job(this, s.queue, pid)
+            s.queue = queue
+            if running { let _ = s.model.add_job(pid) }
         }
         .Quit => {
             Kit.terminate(shared_app(), .None)

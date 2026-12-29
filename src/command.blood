@@ -1,0 +1,161 @@
+/// The `pressure` command. It decides nothing about the Mac: it sends the app the same links as the
+/// widget does, and reads back what the app shared.
+namespace pressure.command
+
+priv const APP: str = "app.bloodpressure"
+
+priv extern service Shared {
+    fn refresh(app: pressure.Obj) -> bool = "CFPreferencesAppSynchronize"
+    fn value(key: pressure.Obj, app: pressure.Obj) -> Option<pressure.Obj> = "CFPreferencesCopyAppValue"
+    @objc_class("NSRunningApplication") fn running_class() -> pressure.Obj
+    @objc("runningApplicationsWithBundleIdentifier:") fn running(class: pressure.Obj, id: pressure.Obj) -> pressure.Obj
+    @objc("integerValue") fn integer(number: pressure.Obj) -> i64
+    @objc_class("NSAutoreleasePool") fn pool_class() -> pressure.Obj
+    @objc("new") fn new_pool(class: pressure.Obj) -> pressure.Obj
+}
+
+priv fn number(key: str) -> i64 needs { pressure.Kit, Shared } {
+    match Shared.value(pressure.ns(key), pressure.ns(APP)) {
+        .Some(found) => Shared.integer(found)
+        .None => 0
+    }
+}
+
+priv fn is_running() -> bool needs { pressure.Kit, Shared } {
+    pressure.Kit.length(Shared.running(Shared.running_class(), pressure.ns(APP))) > 0
+}
+
+priv fn report() -> pressure.Report needs { pressure.Kit, pressure.JobKit, Shared } {
+    let _ = Shared.refresh(pressure.ns(APP))
+    let r = pressure.Report { running: is_running(), session: number("session"), note: number("note") }
+    let text = match Shared.value(pressure.ns("jobs"), pressure.ns(APP)) {
+        .Some(found) => pressure.Kit.utf8(found) ?? ""
+        .None => ""
+    }
+    for word in text.split(" ") {
+        if pressure.parse_pid(word) is .Some(pid) { r.jobs.push(pressure.Job { pid, name: pressure.job_name(pid, 63) }) }
+    }
+    r
+}
+
+/// The app this command is inside, even when it was started through a link to it.
+priv fn own_app(pid: i64) -> Option<str> needs { pressure.JobKit } {
+    let text: [u8; 4096] = [0; 4096]
+    let n = pressure.JobKit.path(pid.to_i32(), mut text, 4096)
+    if n <= 0 { return .None }
+    let path = try { text[0..n.to_u64()].to_str()? } catch { std.Malformed { .. } => return .None }
+    let inside = "/Contents/Helpers/pressure"
+    if path.ends_with(inside) { .Some(path[0..path.len() - inside.len()].clone()) } else { .None }
+}
+
+/// Opens a link in the app without bringing it forward, starting the app if it isn't running.
+priv fn send(word: str) -> bool needs { std.sys.Process, pressure.JobKit } {
+    let open = std.sys.command("/usr/bin/open")
+    open.args.push("-g")
+    if own_app(std.sys.Process.pid().to_i64()) is .Some(app) {
+        open.args.push("-a")
+        open.args.push(app)
+    }
+    open.args.push("bloodpressure://$word")
+    try {
+        let _ = std.sys.Process.run(open)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        std.sys.Nonzero { .. } => false
+    }
+}
+
+/// Sends a link and waits up to five seconds for the app to share what it should lead to, because
+/// links get no answer.
+priv fn ask(word: str, done: |pressure.Report| -> bool) -> bool needs { std.sys.Process, std.sys.Clock, pressure.Kit, pressure.JobKit, Shared } {
+    if !send(word) { return false }
+    for _ in 0..100 {
+        let r = report()
+        if r.running && done(r) { return true }
+        std.time.sleep(std.time.millis(50))
+    }
+    false
+}
+
+priv fn hold(pid: i64) -> bool needs { std.sys.Process, std.sys.Clock, pressure.Kit, pressure.JobKit, Shared } {
+    ask("while/$pid", { r => r.has(pid) })
+}
+
+priv fn turn_on(minutes: i64) -> bool needs { std.sys.Process, std.sys.Clock, pressure.Kit, pressure.JobKit, Shared } {
+    if minutes == 0 { return ask("on", { r => r.session == -1 }) }
+    let end = pressure.now() + minutes * 60
+    ask("${minutes}m", { r => r.session >= end && r.session <= end + 6 })
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Where a command is, looked up as a shell would. `None` if it's nowhere.
+priv fn find(program: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if program.contains("/") { return if exists(program) { .Some(program.clone()) } else { .None } }
+    for dir in (std.sys.Env.var("PATH") ?? "/usr/bin:/bin").split(":") {
+        let path = std.path.join(if dir.is_empty() { "." } else { dir }, program)
+        if exists(path) { return .Some(path) }
+    }
+    .None
+}
+
+/// Becomes the command, keeping the process id that the app is watching. So the terminal, Ctrl-C and
+/// the exit status are the command's own.
+priv fn run(argv: Vec<str>) -> u8 needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, pressure.Kit, pressure.JobKit, Shared } {
+    let .Some(path) = find(argv[0]) else {
+        std.sys.Stdio.eprintln("pressure: ${argv[0]}: command not found")
+        return 127
+    }
+    if !hold(std.sys.Process.pid().to_i64()) {
+        std.sys.Stdio.eprintln("pressure: Blood Pressure didn't answer, so this Mac may sleep while ${argv[0]} runs")
+    }
+    try { std.sys.exec_replace(path, argv, std.sys.Env.snapshot())? } catch {
+        e => std.sys.Stdio.eprintln("pressure: $path: can't be run (${e})")
+    }
+    126
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, pressure.Kit, pressure.JobKit, Shared } {
+        let _ = Shared.new_pool(Shared.pool_class())
+        let answer = match pressure.read_args(std.os.args()) {
+            .Run { argv } => return run(argv)
+            .Bad { why } => {
+                std.sys.Stdio.eprintln("pressure: $why")
+                return 2
+            }
+            .While { pid } => {
+                if !hold(pid) {
+                    std.sys.Stdio.eprintln("pressure: couldn't stay awake for $pid. Is it running?")
+                    return 1
+                }
+                ""
+            }
+            .On { minutes } => {
+                if !turn_on(minutes) {
+                    std.sys.Stdio.eprintln("pressure: Blood Pressure didn't turn on")
+                    return 1
+                }
+                ""
+            }
+            // An app that isn't running holds nothing, so there's no need to start it.
+            .Off => {
+                if is_running() && !ask("off", { r => !r.is_on(pressure.now()) }) {
+                    std.sys.Stdio.eprintln("pressure: Blood Pressure didn't turn off")
+                    return 1
+                }
+                ""
+            }
+            .Status { json } => if json { report().to_json(pressure.now()) } else { report().to_text(pressure.now()) }
+            .Help => pressure.USAGE
+        }
+        if answer.is_empty() { return 0 }
+        try {
+            std.sys.Stdio.write_out("$answer\n")?
+            0
+        } catch { std.sys.IoError { .. } => 1 }
+    }
+}

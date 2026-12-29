@@ -1,0 +1,63 @@
+/// Watches the processes that hold the Mac awake. The kernel says when one exits, however it went,
+/// so nothing polls and a crashed job can't leave the Mac on.
+namespace pressure
+
+pub extern service JobKit {
+    fn queue() -> i32 = "kqueue"
+    fn event(queue: i32, @ptr changes: [u64], change_count: i32, @ptr mut events: [u64], event_count: i32, @ptr timeout: [i64]) -> i32 = "kevent"
+    fn name(pid: i32, @ptr mut text: [u8], size: u32) -> i32 = "proc_name"
+    fn path(pid: i32, @ptr mut text: [u8], size: u32) -> i32 = "proc_pidpath"
+    fn wrap(allocator: Option<Obj>, fd: i32, close_too: bool, ready: std.ffi.CFn<fn(Obj, u64, Obj) -> ()>, context: JobContext) -> Obj = "CFFileDescriptorCreate"
+    fn listen(file: Obj, kinds: u64) = "CFFileDescriptorEnableCallBacks"
+    fn source(allocator: Option<Obj>, file: Obj, order: i64) -> Obj = "CFFileDescriptorCreateRunLoopSource"
+    @c_symbol("pressure_job_ended") fn ended_fn() -> std.ffi.CFn<fn(Obj, u64, Obj) -> ()>
+}
+
+/// `CFFileDescriptorContext`: what to hand the callback, and no functions to keep it alive.
+@repr(C)
+pub struct JobContext { version: i64, info: Obj, keep: u64, drop: u64, describe: u64 }
+
+// One `struct kevent` is four words: the pid; the filter, flags and what to look for; two we don't use.
+priv const PROCESS_FILTER: u64 = 0xfffb
+priv const ADD_ONCE: u64 = 0x0011
+priv const ON_EXIT: u64 = 0x80000000
+priv const READABLE: u64 = 1
+
+/// Made at the first job and kept for the rest.
+priv fn open_queue(this: Obj) -> i32 needs { Kit, PowerKit, JobKit } {
+    let queue = JobKit.queue()
+    if queue < 0 { return queue }
+    let file = JobKit.wrap(.None, queue, true, JobKit.ended_fn(), JobContext { version: 0, info: this, keep: 0, drop: 0, describe: 0 })
+    listen_to(JobKit.source(.None, file, 0))
+    JobKit.listen(file, READABLE)
+    queue
+}
+
+/// Asks to hear when `pid` exits, and returns the queue to hear it on. `None` if it already has.
+pub fn watch_job(this: Obj, known: Option<i32>, pid: i64) -> (Option<i32>, bool) needs { Kit, PowerKit, JobKit } {
+    let queue = known ?? open_queue(this)
+    if queue < 0 { return (.None, false) }
+    let change: [u64; 4] = [pid.to_u64(), PROCESS_FILTER | (ADD_ONCE << 16) | (ON_EXIT << 32), 0, 0]
+    let none: [u64; 4] = [0; 4]
+    let at_once: [i64; 2] = [0, 0]
+    (.Some(queue), JobKit.event(queue, change, 1, mut none, 0, at_once) >= 0)
+}
+
+/// The next process to have exited, if any more have.
+pub fn next_ended(queue: i32) -> Option<i64> needs { JobKit } {
+    let nothing: [u64; 4] = [0; 4]
+    let found: [u64; 4] = [0; 4]
+    let at_once: [i64; 2] = [0, 0]
+    if JobKit.event(queue, nothing, 0, mut found, 1, at_once) == 1 { .Some(found[0].to_i64()) } else { .None }
+}
+
+pub fn listen_again(file: Obj) needs { JobKit } { JobKit.listen(file, READABLE) }
+
+/// What a process calls itself, cut to `limit` bytes.
+pub fn job_name(pid: i64, limit: u64) -> str needs { JobKit } {
+    let text: [u8; 64] = [0; 64]
+    let n = JobKit.name(pid.to_i32(), mut text, 64)
+    if n <= 0 { return "a job" }
+    let size = std.num.min(n.to_u64(), limit)
+    try { text[0..size].to_str()? } catch { std.Malformed { .. } => "a job" }
+}

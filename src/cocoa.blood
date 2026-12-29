@@ -48,6 +48,8 @@ pub extern service Kit {
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
     @objc("boolForKey:") fn get_bool(defaults: Obj, key: Obj) -> bool
     @objc("integerForKey:") fn get_int(defaults: Obj, key: Obj) -> i64
+    @objc("stringForKey:") fn get_text(defaults: Obj, key: Obj) -> Option<Obj>
+    @objc("setObject:forKey:") fn set_text(defaults: Obj, value: Obj, key: Obj)
     @objc("setInteger:forKey:") fn set_int(defaults: Obj, value: i64, key: Obj)
     @objc("synchronize") fn flush(defaults: Obj) -> bool
     @objc("setBool:forKey:") fn set_bool(defaults: Obj, value: bool, key: Obj)

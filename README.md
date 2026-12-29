@@ -6,7 +6,7 @@
 
 **A stupidly simple way to keep your Mac awake.**
 
-[Get started](#get-started) · [Links](#links) · [Limits](#limits) · [Code](#code)
+[Get started](#get-started) · [Scripts and agents](#scripts-and-agents) · [Limits](#limits) · [Code](#code)
 
 </div>
 
@@ -17,7 +17,7 @@ Your Mac wants to sleep. Your build isn't done. Click the drop.
 </div>
 
 Blood Pressure is a menu bar app and a widget, written in [Blood](https://github.com/anomalyco/blood).
-It's about 630 KB. No Dock icon, no account, no analytics, no network code at all.
+It's under 1 MB. No Dock icon, no account, no analytics, no network code at all.
 
 > [!WARNING]
 > **Blood is early pre-alpha, and this is a v0.1 built on it.** Closing the lid still puts a MacBook to sleep.
@@ -77,21 +77,44 @@ The time you picked is lit red. Click it again to turn it off, or click another 
 **No drop?** Your menu bar is full and macOS hid it behind the notch. Quit another menu bar app, then hold
 Command and drag the drop to the right.
 
-## Links
+## Scripts and agents
 
-Every widget button sends the app a link. Your scripts, Shortcuts and launchers get the same ones.
+The app comes with a command, `pressure`. Put it on your PATH once:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -s "/Applications/Blood Pressure.app/Contents/Helpers/pressure" /usr/local/bin/pressure
+```
+
+Then keep the Mac up for exactly as long as a job takes:
+
+```sh
+pressure run make everything      # until it exits, and exits as it did
+pressure while 4821               # until that process exits
+pressure status --json            # is it on, until when and for which jobs
+pressure on 1h                    # same as the button
+pressure off                      # everything, jobs included
+```
+
+- **Nothing to turn off.** macOS tells the app when a job exits, even if it crashed or was killed.
+- **Jobs stack.** The Mac can sleep once the last one is done. A job ending never ends your session.
+- **You can see who's keeping it up.** The panel says "for make".
+- **You still win.** TURN OFF ends the jobs' hold too, and so does 20% battery. The jobs keep running.
+
+For an agent, one line in its instructions is enough:
+
+> Run anything slow with `pressure run <command>`, so the Mac doesn't sleep halfway. See `pressure --help`.
+
+### Links
+
+Every widget button sends the app a link. Shortcuts and launchers can send the same ones.
 
 ```sh
 open -g bloodpressure://on        # until you stop it
 open -g bloodpressure://1h30m     # or 45m, or 2h
 open -g bloodpressure://toggle
 open -g bloodpressure://off
-```
-
-Keep the Mac up for one long job, then let it rest. Set a limit, so that a job you interrupt can't leave it on:
-
-```sh
-open -g bloodpressure://2h; make everything; open -g bloodpressure://off
+open -g bloodpressure://while/4821
 ```
 
 ## Limits
@@ -105,10 +128,11 @@ open -g bloodpressure://2h; make everything; open -g bloodpressure://off
 
 ## Security
 
-- The app never asks for a password and runs no other programs.
-- It stores two settings and the current session in its own preferences. Nothing leaves your Mac.
+- The app never asks for a password and runs no other programs. `pressure` runs `open`, and the command you give it.
+- It stores two settings, the current session and the process ids of its jobs in its own preferences. Nothing leaves your Mac.
 - The widget is sandboxed. It can read those preferences and can't write them.
-- Any app or web page can open a `bloodpressure://` link. The worst one can do is start or stop a session.
+- Any app or web page can open a `bloodpressure://` link. The worst one can do is start a session, or stop
+  one along with its jobs' hold.
 
 ## Code
 
@@ -130,6 +154,9 @@ test "a battery dropping to the limit ends the session and says why" {
 | [`src/logic.blood`](src/logic.blood) | Every decision. Tested in [`logic_tests.blood`](src/logic_tests.blood) |
 | [`src/power.blood`](src/power.blood) | IOKit power assertions and battery level |
 | [`src/app.blood`](src/app.blood) | The drop, the session and the timer |
+| [`src/jobs.blood`](src/jobs.blood) | Hears from macOS when a job exits |
+| [`src/command.blood`](src/command.blood) | The `pressure` command |
+| [`src/ask.blood`](src/ask.blood) | What its arguments mean and what it answers. Tested in [`ask_tests.blood`](src/ask_tests.blood) |
 | [`src/panel.blood`](src/panel.blood) | What the panel shows and where. Tested in [`panel_tests.blood`](src/panel_tests.blood) |
 | [`src/paint.blood`](src/paint.blood) | Draws the panel with Core Graphics |
 | [`src/window.blood`](src/window.blood) | The panel's window, made when you open it and freed when you close it |

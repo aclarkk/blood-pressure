@@ -14,7 +14,7 @@ widget="$app/Contents/PlugIns/PressureWidget.appex"
 target=arm64-apple-macos15.0
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Frameworks" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
 cp assets/icon.icns "$app/Contents/Resources/icon.icns"
 cp widget/Info.plist "$widget/Contents/Info.plist"
@@ -26,7 +26,7 @@ done
 cp widget/fonts/* "$widget/Contents/Resources/"
 cp -R widget/Metadata.appintents "$widget/Contents/Resources/"
 
-# Optimized for size: nothing here is slow enough to need more. The three parts don't depend on each other.
+# Optimized for size: nothing here is slow enough to need more. The parts don't depend on each other.
 "$blood" build pressure.main --release --opt z --lto full -o "$app/Contents/MacOS/BloodPressure" &
 main=$!
 swiftc -Osize -wmo -target $target -module-name PressureReload -emit-library \
@@ -38,13 +38,16 @@ swiftc -Osize -wmo -target $target -module-name PressureWidget -parse-as-library
     -o "$widget/Contents/MacOS/PressureWidget" widget/Widget.swift widget/Ink.swift widget/Press.swift &
 extension=$!
 wait $main
+# After the app, because the two share a build cache.
+"$blood" build pressure.command.main --release --opt z --lto full -o "$app/Contents/Helpers/pressure"
 wait $reload
 wait $extension
 # Local symbols only help a debugger.
-strip -x "$app/Contents/MacOS/BloodPressure" "$app/Contents/Frameworks/libPressureWidget.dylib" "$widget/Contents/MacOS/PressureWidget"
+strip -x "$app/Contents/MacOS/BloodPressure" "$app/Contents/Helpers/pressure" "$app/Contents/Frameworks/libPressureWidget.dylib" "$widget/Contents/MacOS/PressureWidget"
 
 if [ "$sign_id" = - ]; then set --; else set -- --options runtime --timestamp; fi
 codesign --force --sign "$sign_id" "$@" "$app/Contents/Frameworks/libPressureWidget.dylib"
+codesign --force --sign "$sign_id" "$@" --identifier app.bloodpressure.command "$app/Contents/Helpers/pressure"
 codesign --force --sign "$sign_id" "$@" --entitlements widget/Widget.entitlements "$widget"
 codesign --force --sign "$sign_id" "$@" "$app"
 codesign --verify --strict --deep "$app"

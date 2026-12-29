@@ -4,7 +4,7 @@ namespace pressure
 
 @c_fn("pressure_launch")
 pub fn on_launch(_ctx: Option<std.ffi.Ptr<u8>>) {
-    provide { Kit, PowerKit, Pen, std.Unsafe } {
+    provide { Kit, PowerKit, JobKit, Pen, std.Unsafe } {
         launch()
         Kit.run(shared_app())
     }
@@ -12,48 +12,53 @@ pub fn on_launch(_ctx: Option<std.ffi.Ptr<u8>>) {
 
 @c_fn("pressure_clicked")
 pub fn on_clicked(this: Obj, _cmd: Sel, _button: Obj) {
-    provide { Kit, PowerKit, Pen, std.Unsafe } { clicked(this) }
+    provide { Kit, PowerKit, JobKit, Pen, std.Unsafe } { clicked(this) }
 }
 
 @c_fn("pressure_pressed")
 pub fn on_pressed(this: Obj, _cmd: Sel, button: Obj) {
-    provide { Kit, PowerKit, Pen, std.Unsafe } { pressed(this, button) }
+    provide { Kit, PowerKit, JobKit, Pen, std.Unsafe } { pressed(this, button) }
 }
 
 @c_fn("pressure_open_urls")
 pub fn on_open_urls(this: Obj, _cmd: Sel, _app: Obj, urls: Obj) {
-    provide { Kit, PowerKit, Pen, std.Unsafe } { open_urls(this, urls) }
+    provide { Kit, PowerKit, JobKit, Pen, std.Unsafe } { open_urls(this, urls) }
 }
 
 @c_fn("pressure_quitting")
 pub fn on_quitting(this: Obj, _cmd: Sel, _note: Obj) {
-    provide { Kit, PowerKit, Pen, std.Unsafe } { perform(this, .Stop) }
+    provide { Kit, PowerKit, JobKit, Pen, std.Unsafe } { perform(this, .Stop) }
 }
 
 /// The session's end, a wake from sleep or a change to the clock.
 @c_fn("pressure_timer_fired")
 pub fn on_timer_fired(this: Obj, _cmd: Sel, _what: Obj) {
-    provide { Kit, PowerKit, std.Unsafe } { recheck(this) }
+    provide { Kit, PowerKit, JobKit, std.Unsafe } { recheck(this) }
 }
 
 @c_fn("pressure_power_changed")
 pub fn on_power_changed(this: Obj) {
-    provide { Kit, PowerKit, std.Unsafe } { recheck(this) }
+    provide { Kit, PowerKit, JobKit, std.Unsafe } { recheck(this) }
+}
+
+@c_fn("pressure_job_ended")
+pub fn on_job_ended(file: Obj, _kinds: u64, this: Obj) {
+    provide { Kit, PowerKit, JobKit, std.Unsafe } { jobs_ended(this, file) }
 }
 
 @c_fn("pressure_trace_tick")
 pub fn on_trace_tick(this: Obj, _cmd: Sel, _timer: Obj) {
-    provide { Kit, std.Unsafe } { trace_tick(this) }
+    provide { Kit, JobKit, std.Unsafe } { trace_tick(this) }
 }
 
 @c_fn("pressure_close_panel")
 pub fn on_lost_focus(this: Obj, _cmd: Sel, _note: Obj) {
-    provide { Kit, Pen, std.Unsafe } { close_panel(this) }
+    provide { Kit, JobKit, Pen, std.Unsafe } { close_panel(this) }
 }
 
 @c_fn("pressure_escaped")
 pub fn on_escaped(window: Obj, _cmd: Sel, _sender: Option<Obj>) {
-    provide { Kit, Pen, std.Unsafe } { escaped(window) }
+    provide { Kit, JobKit, Pen, std.Unsafe } { escaped(window) }
 }
 
 @c_fn("pressure_mouse")
@@ -63,12 +68,12 @@ pub fn on_mouse(view: Obj, _cmd: Sel, event: Obj) {
 
 @c_fn("pressure_draw_panel")
 pub fn on_draw_panel(view: Obj, _cmd: Sel) {
-    provide { Kit, Pen, std.Unsafe } { draw_panel(view) }
+    provide { Kit, JobKit, Pen, std.Unsafe } { draw_panel(view) }
 }
 
 @c_fn("pressure_draw_trace")
 pub fn on_draw_trace(view: Obj, _cmd: Sel) {
-    provide { Kit, Pen, std.Unsafe } { draw_trace(view) }
+    provide { Kit, JobKit, Pen, std.Unsafe } { draw_trace(view) }
 }
 
 @c_fn("pressure_yes")

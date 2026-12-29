@@ -7,7 +7,8 @@ import SwiftUI
 import WidgetKit
 
 enum Session: Equatable {
-    case off, forever, until(Date, minutes: Int)
+    /// `job` lasts until the processes that asked for it exit; see src/jobs.blood.
+    case off, forever, job, until(Date, minutes: Int)
 
     // Written by `share` in src/app.blood.
     static func current() -> Session {
@@ -19,6 +20,7 @@ enum Session: Equatable {
         CFPreferencesAppSynchronize(app)
         let shared = CFPreferencesCopyAppValue("session" as CFString, app) as? Int ?? 0
         if shared == -1 { return .forever }
+        if shared == -2 { return .job }
         let end = Date(timeIntervalSinceReferenceDate: TimeInterval(shared))
         let minutes = CFPreferencesCopyAppValue("minutes" as CFString, app) as? Int ?? 0
         return end > .now ? .until(end, minutes: minutes) : .off
@@ -75,6 +77,7 @@ struct Status: View {
         switch session {
         case .off: "click to stay up"
         case .forever: "until you stop it"
+        case .job: "until a job is done"
         case .until(let end, _): "until \(end.formatted(date: .omitted, time: .shortened))"
         }
     }

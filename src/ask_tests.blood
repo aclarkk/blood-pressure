@@ -1,0 +1,38 @@
+namespace pressure
+
+test "run takes the rest of the line as it is" {
+    assert read_args(["run", "make", "-j8", "--help"]) == .Run { argv: ["make", "-j8", "--help"] }
+    assert read_args(["run", "--", "make", "--", "x"]) == .Run { argv: ["make", "--", "x"] }
+    assert read_args(["run"]) is .Bad { .. }
+    assert read_args(["run", "--"]) is .Bad { .. }
+}
+
+test "the simple commands" {
+    assert read_args(["on"]) == .On { minutes: 0 }
+    assert read_args(["on", "1h30m"]) == .On { minutes: 90 }
+    assert read_args(["off"]) == .Off
+    assert read_args(["while", "4821"]) == .While { pid: 4821 }
+    assert read_args(["status"]) == .Status { json: false }
+    assert read_args(["status", "--json"]) == .Status { json: true }
+    assert read_args([]) == .Help
+    assert read_args(["on", "--help"]) == .Help
+}
+
+test "mistakes say what went wrong instead of guessing" {
+    let wrong: Vec<Vec<str>> = [["on", "soon"], ["on", "1h", "30m"], ["off", "now"], ["while"], ["while", "1"], ["while", "make"], ["status", "-j"], ["sleep"]]
+    for args in wrong { assert read_args(args) is .Bad { .. } }
+}
+
+test "status as JSON" {
+    let r = Report { running: true, session: 60, jobs: [Job { pid: 48, name: "ma\"ke" }] }
+    assert r.to_json(0) == "{\"awake\":true,\"session\":\"timed\",\"until\":\"2001-01-01T00:01:00Z\",\"jobs\":[{\"pid\":48,\"name\":\"ma\\\"ke\"}],\"stopped_by\":null,\"app_running\":true}"
+    let low = Report { running: true, note: 1 }
+    assert low.to_json(0) == "{\"awake\":false,\"session\":\"off\",\"until\":null,\"jobs\":[],\"stopped_by\":\"low_battery\",\"app_running\":true}"
+}
+
+test "status doesn't believe an app that died or a time that passed" {
+    assert !(Report { running: false, session: -1 }).is_on(0)
+    assert !(Report { running: true, session: 60 }).is_on(60)
+    assert (Report { running: true, session: -1 }).is_on(60)
+    assert (Report { running: true, session: -2, jobs: [Job { pid: 48, name: "make" }] }).is_on(0)
+}
