@@ -88,10 +88,10 @@ open -g bloodpressure://toggle
 open -g bloodpressure://off
 ```
 
-Keep the Mac up for one long job, then let it rest:
+Keep the Mac up for one long job, then let it rest. Set a limit, so that a job you interrupt can't leave it on:
 
 ```sh
-open -g bloodpressure://on; make everything; open -g bloodpressure://off
+open -g bloodpressure://2h; make everything; open -g bloodpressure://off
 ```
 
 ## Limits
