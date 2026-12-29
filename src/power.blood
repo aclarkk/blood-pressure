@@ -37,8 +37,17 @@ pub fn take_assertion(hold: Hold) -> Option<u32> needs { Kit, PowerKit } {
 /// Calls `pressure_power_changed` whenever macOS has news about the battery or the charger.
 pub fn watch_power(this: Obj) -> Option<Obj> needs { Kit, PowerKit } {
     let .Some(source) = PowerKit.new_watch(PowerKit.changed_fn(), this) else { return .None }
-    PowerKit.add_source(PowerKit.main_loop(), source, ns("kCFRunLoopCommonModes"))
+    listen_to(source)
     .Some(source)
+}
+
+/// Hears from `source` at any time, even while a menu is open. The modes are named one by one because
+/// macOS knows `kCFRunLoopCommonModes` by its address: a string that only reads the same is silently
+/// taken for a mode that never runs.
+pub fn listen_to(source: Obj) needs { Kit, PowerKit } {
+    for mode in ["kCFRunLoopDefaultMode", "NSEventTrackingRunLoopMode", "NSModalPanelRunLoopMode"] {
+        PowerKit.add_source(PowerKit.main_loop(), source, ns(mode))
+    }
 }
 
 pub fn unwatch_power(source: Obj) needs { PowerKit } {
