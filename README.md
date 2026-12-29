@@ -86,6 +86,10 @@ sudo mkdir -p /usr/local/bin
 sudo ln -s "/Applications/Blood Pressure.app/Contents/Helpers/pressure" /usr/local/bin/pressure
 ```
 
+**Downloaded the beta?** Clear its download flag with the `xattr` line in [Get started](#download-the-beta) *before* you
+open the app for the first time. macOS blocks the command otherwise, and **Open Anyway** may only cover the app.
+If you've already opened it, put a fresh copy in Applications and clear that one.
+
 Then keep the Mac up for exactly as long as a job takes:
 
 ```sh
