@@ -1,0 +1,420 @@
+/// Blood Pressure, the promo film. A sleepy Mac, one click, a heartbeat.
+/// Stage coordinates: 960 x 540 points. See promo/film.sh for how to render it.
+namespace bloodshot.pressure_film
+
+priv const GROUND: ui.Color = ui.Color.srgb(10u8, 10u8, 10u8, 1.0)
+priv const RED: ui.Color = ui.Color.srgb(220u8, 31u8, 58u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(242u8, 242u8, 242u8, 1.0)
+priv const QUIET: ui.Color = ui.Color.srgb(162u8, 162u8, 162u8, 1.0)
+priv const SLAB: ui.Color = ui.Color.srgb(38u8, 38u8, 38u8, 1.0)
+priv const SLAB_HOT: ui.Color = ui.Color.srgb(56u8, 56u8, 56u8, 1.0)
+priv const DIM_RED: ui.Color = ui.Color.srgb(74u8, 18u8, 28u8, 1.0)
+/// The panel's ground, a step up from the page so its edge shows.
+priv const CARD: ui.Color = ui.Color.srgb(20u8, 20u8, 20u8, 1.0)
+
+priv const ANTON: u8 = 16u8
+priv const MONO: u8 = 17u8
+priv const BOLD: u8 = 18u8
+
+// The cut, in milliseconds.
+priv const BUILD_AT: u64 = 2600
+priv const DROP_AT: u64 = 5200
+priv const OPEN_AT: u64 = 6500
+priv const WAKE_AT: u64 = 8000
+priv const FACT_1: u64 = 8900
+priv const FACT_2: u64 = 10100
+priv const FACT_3: u64 = 11300
+priv const END_AT: u64 = 12800
+priv const LAST: u64 = 16400
+/// One heartbeat.
+priv const BEAT: u64 = 1200
+
+/// The panel sits at (PX, PY) and is K times its real size.
+priv const K: f32 = 1.3
+priv const PX: f32 = 500.0
+priv const PY: f32 = 48.0
+
+priv fn ms(n: u64) -> u64 { bloodshot.ms(n) }
+
+/// Fast away, long settle.
+priv fn land(t: u64, at: u64, dur: u64) -> f32 {
+    let w = 1.0 - bloodshot.ramp(t, ms(at), ms(dur))
+    1.0 - w * w * w * w
+}
+
+priv fn fade(c: ui.Color, a: f32) -> ui.Color { bloodshot.with_alpha(c, c.a * ui.clamp01(a)) }
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+priv fn tri(mut stage: bloodshot.Stage, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ink: ui.Color, alpha: f32) {
+    stage.tri(ui.engine.tri_solid(a.x, a.y, b.x, b.y, c.x, c.y, ink, alpha, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA))
+}
+
+/// The app's torn slab: `paint_slab` in src/paint.blood, fanned from its middle.
+priv fn slab(mut stage: bloodshot.Stage, x: f32, y: f32, w: f32, h: f32, k: f32, ink: ui.Color, alpha: f32) {
+    if alpha <= 0.002 || w < 3.0 { return }
+    let mid = pt(x + w * k * 0.5, y + h * k * 0.5)
+    let seed: u32 = 0x9E37u32
+    let across: u64 = if w > 100.0 { 32 } else { 20 }
+    let first = mid
+    let last = mid
+    for side in 0..4u64 {
+        let steps: u64 = if side % 2 == 0 { across } else { 9 }
+        for i in 0..steps {
+            let u = i.to_f32() / steps.to_f32()
+            seed = (seed * 1103u32 + 12345u32) % 65536u32
+            let dx = ((seed % 256u32).to_f32() / 128.0 - 1.0) * 0.8
+            let dy = ((seed / 256u32).to_f32() / 128.0 - 1.0) * 0.8
+            let at = match side {
+                0 => pt(1.0 + (w - 2.0) * u, 1.0)
+                1 => pt(w - 1.0, 1.0 + (h - 2.0) * u)
+                2 => pt(w - 1.0 - (w - 2.0) * u, h - 1.0)
+                _ => pt(1.0, h - 1.0 - (h - 2.0) * u)
+            }
+            let p = pt(x + (at.x + dx) * k, y + (at.y + dy) * k)
+            if side == 0 && i == 0 { first = p } else { tri(mut stage, mid, last, p, ink, alpha) }
+            last = p
+        }
+    }
+    tri(mut stage, mid, last, first, ink, alpha)
+}
+
+/// The drop, on the 412 by 574 grid of assets/icon.svg, with its middle at (cx, cy).
+priv fn drop(mut stage: bloodshot.Stage, cx: f32, cy: f32, h: f32, ink: ui.Color, alpha: f32) {
+    let k = h / 574.0
+    let x = cx - 206.0 * k
+    let y = cy - 287.0 * k
+    let mid = pt(x + 206.0 * k, y + 368.0 * k)
+    let last = pt(x + 206.0 * k, y)
+    for i in 1..=24u64 {
+        let u = i.to_f32() / 24.0
+        let w = 1.0 - u
+        let bx = 206.0 * w * w * w + 3.0 * 206.0 * w * w * u + 3.0 * 412.0 * w * u * u + 412.0 * u * u * u
+        let by = 3.0 * 238.0 * w * u * u + 368.0 * u * u * u
+        let p = pt(x + bx * k, y + by * k)
+        tri(mut stage, mid, last, p, ink, alpha)
+        last = p
+    }
+    for i in 1..=40u64 {
+        let a = 3.1415927 * i.to_f32() / 40.0
+        let p = pt(mid.x + 206.0 * k * std.f32.cos(a), mid.y + 206.0 * k * std.f32.sin(a))
+        tri(mut stage, mid, last, p, ink, alpha)
+        last = p
+    }
+    for i in 1..=24u64 {
+        let u = i.to_f32() / 24.0
+        let w = 1.0 - u
+        let bx = 3.0 * 206.0 * w * u * u + 206.0 * u * u * u
+        let by = 368.0 * w * w * w + 3.0 * 238.0 * w * w * u
+        let p = pt(x + bx * k, y + by * k)
+        tri(mut stage, mid, last, p, ink, alpha)
+        last = p
+    }
+}
+
+/// The little heartbeat on the drop.
+priv fn pulse(mut sk: bloodshot.Sketch, cx: f32, cy: f32, h: f32, ink: ui.Color) {
+    let k = h / 574.0
+    let x = cx - 206.0 * k
+    let y = cy - 287.0 * k
+    let xs: [f32; 8] = [58.0, 120.0, 156.0, 200.0, 246.0, 288.0, 308.0, 354.0]
+    let ys: [f32; 8] = [384.0, 384.0, 300.0, 470.0, 276.0, 440.0, 384.0, 384.0]
+    let st = ui.canvas.StrokeStyle { width: 30.0 * k, ink, caps: ui.CAP_ROUND }
+    for i in 0..7u64 { sk.line(pt(x + xs[i] * k, y + ys[i] * k), pt(x + xs[i + 1] * k, y + ys[i + 1] * k), st) }
+}
+
+/// Height of the trace, from -1 to 1, for a beat every 134 points: `beat` in src/paint.blood.
+priv fn beat(x: f32) -> f32 {
+    let at = x
+    while at >= 134.0 { at -= 134.0 }
+    let xs: [f32; 12] = [0.0, 30.0, 37.0, 44.0, 54.0, 58.0, 65.0, 73.0, 78.0, 92.0, 101.0, 110.0]
+    let ys: [f32; 12] = [0.0, 0.0, 0.16, 0.0, 0.0, -0.2, 1.0, -0.62, 0.0, 0.0, 0.26, 0.0]
+    for i in 0..11u64 {
+        if at < xs[i + 1] { return ys[i] + (ys[i + 1] - ys[i]) * (at - xs[i]) / (xs[i + 1] - xs[i]) }
+    }
+    0.0
+}
+
+/// A monitor trace: a blip at `head` with its glow fading behind it. `x`, `y`, `head` and `w` are
+/// in the trace's own units, `k` times smaller than points.
+priv fn trace(mut sk: bloodshot.Sketch, x: f32, y: f32, w: f32, k: f32, head: f32, tail: f32, rest: ui.Color, alpha: f32) {
+    let step: f32 = 3.0
+    let n = (w / step).to_u64()
+    for i in 0..n {
+        let a = i.to_f32() * step
+        let b = a + step
+        let behind = head - a
+        let glow = if behind >= 0.0 && behind <= tail { 1.0 - behind / tail } else { 0.0 }
+        let ink = bloodshot.mix_color(rest, RED, glow)
+        sk.line(pt(x + a * k, y - beat(a) * 22.0 * k), pt(x + b * k, y - beat(b) * 22.0 * k),
+            ui.canvas.StrokeStyle { width: 2.0 * k, ink: fade(ink, alpha), caps: ui.CAP_ROUND })
+    }
+    if head > 0.0 && head < w - 3.0 {
+        let p = pt(x + head * k, y - beat(head) * 22.0 * k)
+        sk.line(p, pt(p.x + 0.01, p.y), ui.canvas.StrokeStyle { width: 5.0 * k, ink: fade(INK, alpha), caps: ui.CAP_ROUND })
+    }
+}
+
+priv fn paint(mut v: ui.View<bloodshot.PreviewMsg>, key: str, sk: bloodshot.Sketch) {
+    v.canvas(key, ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
+
+priv fn say(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size_pt: f32, face: u8, ink: ui.Color) {
+    if ink.a <= 0.004 { return }
+    // The stock helper guesses widths from the system font, which cuts the mono faces short.
+    let w = size_pt * (if face == ANTON { text.len().to_f32() * 0.405 + 0.9 } else { text.len().to_f32() * 0.64 + 0.3 })
+    let h = bloodshot.line_height(size_pt)
+    let g = stage.place_at(mut v, key, x, y, w, h)
+    let look = v.style(ui.Style { font: ui.Font.sized(size_pt, face), color: .Some(ink) })
+    v.text_box("t", text, ui.Sizing.Fixed { pt: w }, ui.Sizing.Fixed { pt: h }, look)
+    v.end(move g)
+}
+
+/// Widths of the lines that are centred or right-aligned, measured once.
+@derive(Copy)
+pub struct Film { sleep: f32, build: f32, click: f32, name: f32, tag: f32, link: f32, m15: f32, m30: f32, h1: f32, inf: f32, off: f32 }
+
+impl bloodshot.Painter for Film {
+    fn draw(r: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let root = v.style(ui.Style { bg: .Some(GROUND) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            if t < ms(BUILD_AT) {
+                r.sleepy(t, mut stage, mut v)
+            } else if t < ms(DROP_AT) {
+                r.building(t, mut stage, mut v)
+            } else if t < ms(END_AT) {
+                r.panel(t, mut stage, mut v)
+            } else {
+                r.ending(t, mut stage, mut v)
+            }
+        }
+    }
+}
+
+/// The last beats of a Mac about to nod off.
+priv fn Film.sleepy(r: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let dim = 1.0 - 0.72 * bloodshot.ramp(t, ms(1300), ms(1200))
+    let sk = bloodshot.Sketch.new()
+    let to = 960.0 * land(t, 0, 1100)
+    sk.line(pt(0.0, 392.0), pt(to, 392.0), ui.canvas.StrokeStyle { width: 2.6, ink: fade(SLAB_HOT, 1.0) })
+    paint(mut v, "flat", sk)
+    let show = land(t, 150, 500)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 14.0 * (1.0 - show), opacity: show * dim })
+    say(mut v, mut stage, "sleep", "YOUR MAC WANTS TO SLEEP.", 480.0 - r.sleep * 0.5, 178.0, 84.0, ANTON, QUIET)
+    stage.layer_end(v)
+}
+
+priv fn Film.building(r: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let left = 480.0 - r.build * 0.5
+    let done = 0.71 + 0.03 * bloodshot.ramp(t, ms(BUILD_AT + 300), ms(2000))
+    let percent = (done * 100.0).to_u64()
+    slab(mut stage, left, 352.0, r.build / 1.3, 14.0, 1.3, SLAB, 1.0)
+    slab(mut stage, left, 352.0, r.build / 1.3 * done, 14.0, 1.3, INK, 1.0)
+    let show = land(t, BUILD_AT, 380)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 10.0 * (1.0 - show), opacity: show })
+    say(mut v, mut stage, "build", "YOUR BUILD ISN'T DONE.", left, 178.0, 84.0, ANTON, INK)
+    say(mut v, mut stage, "make", "make everything", left, 386.0, 20.0, MONO, QUIET)
+    say(mut v, mut stage, "percent", "$percent%", left + r.build - 38.0, 386.0, 20.0, MONO, QUIET)
+    stage.layer_end(v)
+}
+
+/// The drop is clicked, the panel opens under the pointer, and one more click wakes the Mac.
+priv fn Film.panel(r: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let on = t >= ms(WAKE_AT)
+    let open = land(t, OPEN_AT, 420)
+    let hit = bloodshot.flash(t, ms(WAKE_AT), ms(520))
+
+    // The big drop shrinks into its place on the panel.
+    let drop_x = 480.0 + (PX + 264.1 * K - 480.0) * open
+    let drop_y = 236.0 + (PY + 58.0 * K - 236.0) * open
+    let press = bloodshot.flash(t, ms(OPEN_AT), ms(160))
+    let drop_h = (230.0 + (56.0 * K - 230.0) * open) * (0.04 + 0.96 * land(t, DROP_AT, 450)) * (1.0 - 0.08 * press) * (1.0 + 0.24 * hit)
+
+    if open > 0.0 {
+        let card = ui.Rect.new(PX, PY + 26.0 * (1.0 - open), 300.0 * K, 344.0 * K)
+        let _ = bloodshot.draw_panel_spec(mut v, "card", card, bloodshot.PanelSpec { radius: 14.0 * K, fill: fade(CARD, open), border: fade(SLAB_HOT, open), border_w: 1.0 })
+        // Slabs, in the panel's own points.
+        let hour = if on { bloodshot.mix_color(RED, INK, hit * 0.18) } else { SLAB }
+        let at = PY + 26.0 * (1.0 - open)
+        slab(mut stage, PX + 16.0 * K, at + 165.5 * K, 85.0, 36.0, K, SLAB, open)
+        slab(mut stage, PX + 107.0 * K, at + 165.5 * K, 85.0, 36.0, K, SLAB, open)
+        slab(mut stage, PX + 198.0 * K, at + 165.5 * K, 85.0, 36.0, K, hour, open)
+        slab(mut stage, PX + 16.0 * K, at + 207.5 * K, 131.0, 36.0, K, SLAB, open)
+        slab(mut stage, PX + 153.0 * K, at + 207.5 * K, 131.0, 36.0, K, SLAB, open * (if on { 1.0 } else { 0.4 }))
+        slab(mut stage, PX + 16.0 * K, at + 261.0 * K, 13.0, 13.0, K, SLAB_HOT, open)
+        slab(mut stage, PX + 16.0 * K, at + 284.0 * K, 13.0, 13.0, K, RED, open)
+        slab(mut stage, PX + 16.0 * K, at + 307.0 * K, 13.0, 13.0, K, SLAB_HOT, open)
+    }
+    drop(mut stage, drop_x, drop_y, drop_h, if on { RED } else { QUIET }, 1.0)
+
+    // Everything written sits in a layer, above the slabs.
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 26.0 * (1.0 - open) })
+    if open > 0.0 {
+        say(mut v, mut stage, "state", if on { "AWAKE" } else { "OFF" }, PX + 16.0 * K, PY + 14.0 * K, 44.0 * K, ANTON, fade(if on { RED } else { QUIET }, open))
+        say(mut v, mut stage, "until", if on { "until 5:16 PM" } else { "this Mac can sleep" }, PX + 16.0 * K, PY + 84.0 * K, 12.0 * K, MONO, fade(INK, open))
+        let label = 14.0 * K
+        let row1 = PY + 174.5 * K
+        let row2 = PY + 216.5 * K
+        say(mut v, mut stage, "m15", "15M", PX + 58.5 * K - r.m15 * 0.5, row1, label, BOLD, fade(INK, open))
+        say(mut v, mut stage, "m30", "30M", PX + 149.5 * K - r.m30 * 0.5, row1, label, BOLD, fade(INK, open))
+        say(mut v, mut stage, "h1", "1H", PX + 240.5 * K - r.h1 * 0.5, row1, label, BOLD, fade(if on { GROUND } else { INK }, open))
+        say(mut v, mut stage, "inf", "∞", PX + 81.5 * K - r.inf * 0.5, PY + 205.0 * K, 34.0 * K, BOLD, fade(INK, open))
+        say(mut v, mut stage, "off", "TURN OFF", PX + 218.5 * K - r.off * 0.5, row2, label, BOLD, fade(INK, open * (if on { 1.0 } else { 0.4 })))
+        say(mut v, mut stage, "o1", "let the screen sleep", PX + 38.0 * K, PY + 259.0 * K, 12.0 * K, MONO, fade(QUIET, open))
+        say(mut v, mut stage, "o2", "stop at 20% battery", PX + 38.0 * K, PY + 282.0 * K, 12.0 * K, MONO, fade(INK, open))
+        say(mut v, mut stage, "o3", "start at login", PX + 38.0 * K, PY + 305.0 * K, 12.0 * K, MONO, fade(QUIET, open))
+    }
+    let sk = bloodshot.Sketch.new()
+    if open > 0.0 {
+        let tx = PX + 17.0 * K
+        let ty = PY + 136.0 * K
+        if on {
+            let along = bloodshot.secs(t - ms(WAKE_AT)) / 2.4
+            let head = (along - along.to_u64().to_f32()) * 268.0
+            trace(mut sk, tx, ty, 266.0, K, head, 170.0, DIM_RED, open)
+        } else {
+            sk.line(pt(tx, ty), pt(tx + 266.0 * K, ty), ui.canvas.StrokeStyle { width: 2.0 * K, ink: fade(SLAB_HOT, open), caps: ui.CAP_ROUND })
+        }
+        let check = ui.canvas.StrokeStyle { width: 1.8 * K, ink: fade(CARD, open) }
+        sk.line(pt(PX + 19.6 * K, PY + 290.8 * K), pt(PX + 21.8 * K, PY + 293.2 * K), check)
+        sk.line(pt(PX + 21.8 * K, PY + 293.2 * K), pt(PX + 25.6 * K, PY + 288.2 * K), check)
+    }
+    paint(mut v, "ink", sk)
+    stage.layer_end(v)
+
+    let over = bloodshot.Sketch.new()
+    pulse(mut over, drop_x, drop_y, drop_h, if on { INK } else { GROUND })
+    // The pointer: up to the drop, click, then over to 1H, click, and away.
+    let in1 = land(t, DROP_AT + 350, 700)
+    let go = land(t, OPEN_AT + 450, 800)
+    let gone = land(t, WAKE_AT + 350, 500)
+    let cx = 760.0 + (492.0 - 760.0) * in1 + (PX + 262.0 * K - 492.0) * go
+    let cy = 560.0 + (262.0 - 560.0) * in1 + (PY + 190.0 * K - 262.0) * go
+    let down = std.num.max<f32>(bloodshot.flash(t, ms(OPEN_AT), ms(200)), bloodshot.flash(t, ms(WAKE_AT), ms(200)))
+    if t >= ms(DROP_AT + 350) {
+        bloodshot.draw_cursor(mut over, bloodshot.CursorKind.Arrow, cx, cy, 1.9, down, 0.0, RED, 1.0 - gone)
+    }
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+    paint(mut v, "over", over)
+    stage.layer_end(v)
+
+    // Left of the panel: the ask, then the reasons, one per heartbeat.
+    if t < ms(OPEN_AT + 200) {
+        let show = land(t, DROP_AT + 150, 400) * (1.0 - bloodshot.ramp(t, ms(OPEN_AT), ms(70)))
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: show })
+        say(mut v, mut stage, "click", "click the drop", 480.0 - r.click * 0.5, 408.0, 28.0, MONO, INK)
+        stage.layer_end(v)
+    }
+    fact(t, mut stage, mut v, "f1", WAKE_AT + 500, FACT_1 + 300, "PICK A TIME.", "it stays up. you get on with it.")
+    fact(t, mut stage, mut v, "f2", FACT_1 + 300, FACT_2 + 400, "STOPS AT 20%.", "it won't bleed your battery dry.")
+    fact(t, mut stage, mut v, "f3", FACT_2 + 400, END_AT + 1000, "NO ACCOUNT.", "no analytics. no network code.")
+}
+
+priv fn fact(t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>, key: str, from: u64, to: u64, head: str, body: str) {
+    if t < ms(from) || t >= ms(to) { return }
+    let show = land(t, from, 380)
+    let going = bloodshot.ramp(t, ms(to - 130), ms(130))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -18.0 * (1.0 - show), opacity: show * (1.0 - going) })
+    say(mut v, mut stage, key, head, 64.0, 194.0, 66.0, ANTON, INK)
+    say(mut v, mut stage, "${key}b", body, 66.0, 300.0, 19.0, MONO, QUIET)
+    stage.layer_end(v)
+}
+
+priv fn Film.ending(r: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let since = t - ms(END_AT)
+    let show = land(t, END_AT, 420)
+    let beat_at = (since / ms(BEAT)) * ms(BEAT) + ms(END_AT)
+    let thump = bloodshot.flash(t, beat_at, ms(420))
+    let h = 150.0 * (0.86 + 0.14 * show) * (1.0 + 0.05 * thump)
+    drop(mut stage, 480.0, 132.0, h, RED, show)
+    let sk = bloodshot.Sketch.new()
+    // One beat of the line for each beat of the drop.
+    let head = bloodshot.secs(since) / 1.2 * 134.0
+    trace(mut sk, 0.0, 486.0, 480.0, 2.0, head, 200.0, GROUND, 1.0)
+    pulse(mut sk, 480.0, 132.0, h, fade(INK, show))
+    paint(mut v, "line", sk)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 12.0 * (1.0 - show), opacity: show })
+    say(mut v, mut stage, "name", "BLOOD PRESSURE", 480.0 - r.name * 0.5, 214.0, 84.0, ANTON, INK)
+    say(mut v, mut stage, "tag", "a stupidly simple way to keep your Mac awake", 480.0 - r.tag * 0.5, 336.0, 22.0, MONO, INK)
+    say(mut v, mut stage, "link", "free and open source · github.com/aclarkk/blood-pressure", 480.0 - r.link * 0.5, 378.0, 16.0, MONO, QUIET)
+    stage.layer_end(v)
+}
+
+/// Lub-dub.
+priv fn heart(mut tr: audio.sfx.Track, at: u64, gain: f64) {
+    tr.sub_lock(ms(at), 92.0, 44.0, 210.0, gain)
+    tr.sub_lock(ms(at + 190), 78.0, 40.0, 240.0, gain * 0.62)
+}
+
+priv fn soundtrack() -> audio.sfx.Track {
+    let tr = audio.sfx.Track.new(ms(LAST), 48000u32)
+    // Slowing down...
+    heart(mut tr, 250, 0.42)
+    heart(mut tr, 1650, 0.24)
+    // ...while the build ticks along.
+    for i in 0..12u64 { tr.key_tick(ms(BUILD_AT + 120 + i * 170 + (i * i * 37) % 60), -0.2 + 0.03 * i.to_f32(), 0.16) }
+    tr.mouse_click(ms(OPEN_AT), 0.0, 0.5)
+    tr.modal_pop(ms(OPEN_AT + 40), 0.3)
+    tr.mouse_click(ms(WAKE_AT), 0.2, 0.5)
+    tr.add_anticipation_riser(WAKE_AT.to_f64() / 1000.0, 0.7, -26.0)
+    tr.stamp_thunk(ms(WAKE_AT), 0.0, 0.7)
+    let at = WAKE_AT
+    while at + 500 < LAST {
+        heart(mut tr, at, 0.8)
+        at += BEAT
+    }
+    tr
+}
+
+pub fn pressure_film_scene() -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let _ = bloodshot.register_font_file("assets/fonts/anton.ttf", ANTON)
+    let _ = bloodshot.register_font_file("assets/fonts/openmono-kinky-400.ttf", MONO)
+    let _ = bloodshot.register_font_file("assets/fonts/openmono-brand-700.ttf", BOLD)
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Sleepy")
+    seq.seek(ms(BUILD_AT))
+    let _ = seq.beat("Build")
+    seq.seek(ms(DROP_AT))
+    let _ = seq.beat("Drop")
+    seq.seek(ms(WAKE_AT))
+    let _ = seq.beat("Awake")
+    seq.seek(ms(END_AT))
+    let _ = seq.beat("End")
+    seq.seek(ms(LAST))
+    let path = "target/pressure_film.wav"
+    bloodshot.write_wav_i16(path, soundtrack().master_clean(-18.0, -2.0))?
+    let label: f32 = 14.0 * K
+    bloodshot.Scene<Film> {
+        title: "Blood Pressure", duration_ns: ms(LAST), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Film {
+            sleep: bloodshot.exact_advance("YOUR MAC WANTS TO SLEEP.", 84.0, ANTON)
+            build: bloodshot.exact_advance("YOUR BUILD ISN'T DONE.", 84.0, ANTON)
+            click: bloodshot.exact_advance("click the drop", 28.0, MONO)
+            name: bloodshot.exact_advance("BLOOD PRESSURE", 84.0, ANTON)
+            tag: bloodshot.exact_advance("a stupidly simple way to keep your Mac awake", 22.0, MONO)
+            link: bloodshot.exact_advance("free and open source · github.com/aclarkk/blood-pressure", 16.0, MONO)
+            m15: bloodshot.exact_advance("15M", label, BOLD)
+            m30: bloodshot.exact_advance("30M", label, BOLD)
+            h1: bloodshot.exact_advance("1H", label, BOLD)
+            inf: bloodshot.exact_advance("∞", 34.0 * K, BOLD)
+            off: bloodshot.exact_advance("TURN OFF", label, BOLD)
+        }
+        fonts: [
+            bloodshot.FontSpec { slot: ANTON, spec: "assets/fonts/anton.ttf" }
+            bloodshot.FontSpec { slot: MONO, spec: "assets/fonts/openmono-kinky-400.ttf" }
+            bloodshot.FontSpec { slot: BOLD, spec: "assets/fonts/openmono-brand-700.ttf", weight: 3u8 }
+        ]
+        auto_glide: true, audio: [bloodshot.AudioClip.single(path)]
+        cuts: [ms(BUILD_AT), ms(DROP_AT), ms(END_AT)]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(pressure_film_scene()?) } catch {
+            e => { std.sys.Stdio.eprintln("Blood Pressure: ${e.detail}"); 1u8 }
+        }
+    }
+}

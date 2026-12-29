@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Pressure: keep your Mac awake</title>
+<meta name="description" content="A stupidly simple way to keep your Mac awake. A free, open source menu bar app and widget.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://aclarkk.github.io/blood-pressure/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blood Pressure">
+<meta property="og:description" content="A stupidly simple way to keep your Mac awake.">
+<meta property="og:url" content="https://aclarkk.github.io/blood-pressure/">
+<meta property="og:image" content="https://aclarkk.github.io/blood-pressure/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Anton; src: url(fonts/anton.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: OpenMono; src: url(fonts/openmono-kinky-400.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: OpenMono; font-weight: 700; src: url(fonts/openmono-bold-latin.woff2) format("woff2"); font-display: swap; }
+:root {
+  color-scheme: dark;
+  --ground: #0a0a0a; --card: #141414; --slab: #262626; --hot: #383838;
+  --red: #dc1f3a; --ink: #f2f2f2; --quiet: #a2a2a2;
+  --gutter: clamp(20px, 5vw, 72px);
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--ground); color: var(--ink); font: 400 16px/1.65 OpenMono, ui-monospace, Menlo, monospace; }
+a { color: inherit; text-underline-offset: .25em; text-decoration-color: var(--red); }
+a:hover { color: var(--red); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.wrap { max-width: 1240px; margin-inline: auto; padding-inline: var(--gutter); }
+
+header { display: flex; align-items: center; gap: 28px; padding-block: 22px; font-size: 15px; }
+header .name { display: flex; align-items: center; gap: 12px; margin-right: auto; text-decoration: none; }
+header .name:hover { color: inherit; }
+.drop { fill: var(--quiet); transition: fill .15s; }
+.drop + path { stroke: var(--ground); }
+.awake .drop { fill: var(--red); }
+.awake .drop + path { stroke: var(--ink); }
+
+h1, h2 { font-family: Anton, Impact, sans-serif; font-weight: 400; text-transform: uppercase; line-height: 1.06; text-wrap: balance; }
+h1 { font-size: clamp(44px, 7vw, 100px); color: var(--quiet); transition: color .15s; }
+h1 span { display: block; white-space: nowrap; }
+.awake h1 { color: var(--red); }
+h2 { font-size: clamp(36px, 4.6vw, 60px); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 40px clamp(32px, 5vw, 80px); align-items: center; padding-block: clamp(28px, 5vw, 64px) 36px; }
+.hero p { max-width: 34em; margin-top: 24px; font-size: 18px; }
+.go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; margin-top: 32px; }
+.button { display: inline-block; padding: 14px 30px; background: var(--red); color: var(--ground); font-weight: 700; font-size: 20px; line-height: 1.4; text-decoration: none; }
+.button:hover { background: var(--ink); color: var(--ground); }
+.needs { color: var(--quiet); font-size: 14px; }
+
+/* The panel, at 1.1 times its size in the app. */
+.panel { width: 330px; padding: 20px 18px 16px; background: var(--card); border: 1px solid var(--slab); border-radius: 15px; }
+.panel .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.panel .state { font: 400 48px/1.1 Anton, Impact, sans-serif; color: var(--quiet); }
+.awake .panel .state { color: var(--red); }
+.panel .until { font-size: 13px; }
+.panel canvas { display: block; width: 100%; height: 48px; margin: 16px 0 14px; }
+.panel button { font: inherit; color: var(--ink); border: 0; background: var(--slab); cursor: pointer; }
+.panel button:hover { background: var(--hot); }
+.panel button:focus-visible { outline: none; background: var(--ink); color: var(--ground); }
+.times { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+.times button { grid-column: span 2; height: 40px; font-weight: 700; font-size: 15px; }
+.times .wide { grid-column: span 3; }
+.times .sign { font-size: 34px; line-height: 1; }
+.times button[aria-pressed=true] { background: var(--red); color: var(--ground); }
+.times [data-pick=off]:disabled { opacity: .4; cursor: default; background: var(--slab); }
+.left { display: block; min-height: 1.6em; margin-top: 12px; font-size: 12px; color: var(--quiet); }
+.hero .demo { margin-top: 14px; font-size: 13px; color: var(--quiet); text-align: center; }
+
+section { padding-block: clamp(40px, 5.5vw, 76px); }
+video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--ground); border: 1px solid var(--slab); }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 34px clamp(32px, 6vw, 88px); margin-top: 36px; }
+dt { font-weight: 700; }
+dd { color: var(--quiet); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 28px clamp(32px, 6vw, 88px); align-items: start; }
+.two p { margin-top: 18px; color: var(--quiet); max-width: 36em; }
+.two > div > p:first-child { margin-top: 0; }
+pre { padding: 22px 24px; background: var(--card); overflow-x: auto; font: inherit; font-size: 15px; line-height: 1.8; }
+pre i { color: var(--quiet); font-style: normal; }
+ol { padding-left: 1.4em; }
+li { padding-left: .4em; margin-bottom: 12px; }
+li::marker { color: var(--red); font-weight: 700; }
+code { font: inherit; }
+footer { padding-block: 36px 56px; border-top: 1px solid var(--slab); color: var(--quiet); font-size: 14px; }
+footer p + p { margin-top: 8px; }
+
+@media (max-width: 860px) {
+  .hero, .two { grid-template-columns: minmax(0, 1fr); }
+  .try { justify-self: center; max-width: 100%; }
+  .panel { max-width: 100%; }
+}
+@media (max-width: 480px) { header { gap: 18px; } header .name b { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a class="name" href="#top" aria-label="Blood Pressure">
+    <svg width="22" height="31" viewBox="0 0 412 574" aria-hidden="true"><path class="drop" d="M206 0C206 0 0 238 0 368A206 206 0 0 0 412 368C412 238 206 0 206 0Z"/><path d="M58 384H120L156 300 200 470 246 276 288 440 308 384H354" fill="none" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <b>Blood Pressure</b>
+  </a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/aclarkk/blood-pressure">GitHub</a>
+</header>
+
+<main id="top">
+<div class="wrap hero">
+  <div>
+    <h1><span>Your Mac</span><span id="mood">wants to sleep.</span></h1>
+    <p>Your build isn't done. Blood Pressure is a stupidly simple way to keep your Mac awake: a menu bar app and a widget, free and open source.</p>
+    <div class="go">
+      <a class="button torn" href="https://github.com/aclarkk/blood-pressure/releases">Download</a>
+      <span class="needs">Apple silicon, macOS 15 or later</span>
+    </div>
+  </div>
+  <div class="try">
+    <div class="panel" role="group" aria-label="Demo of the Blood Pressure panel">
+      <div class="top">
+        <div aria-live="polite">
+          <div class="state" id="state">OFF</div>
+          <div class="until" id="until">this Mac can sleep</div>
+        </div>
+        <svg width="45" height="62" viewBox="0 0 412 574" aria-hidden="true"><path class="drop" d="M206 0C206 0 0 238 0 368A206 206 0 0 0 412 368C412 238 206 0 206 0Z"/><path d="M58 384H120L156 300 200 470 246 276 288 440 308 384H354" fill="none" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <canvas id="trace" aria-hidden="true"></canvas>
+      <div class="times">
+        <button class="torn" data-pick="15" aria-pressed="false" aria-label="15 minutes">15M</button>
+        <button class="torn" data-pick="30" aria-pressed="false" aria-label="30 minutes">30M</button>
+        <button class="torn" data-pick="60" aria-pressed="false" aria-label="1 hour">1H</button>
+        <button class="torn wide sign" data-pick="on" aria-pressed="false" aria-label="Indefinitely">∞</button>
+        <button class="torn wide" data-pick="off" disabled>TURN OFF</button>
+      </div>
+      <span class="left" id="left"></span>
+    </div>
+    <p class="demo">Go on, pick one. It's a demo, so your Mac won't notice.</p>
+  </div>
+</div>
+
+<section class="wrap" aria-label="Film">
+  <video controls playsinline preload="none" poster="poster.jpg" width="1920" height="1080" aria-label="A 16 second film. A Mac wants to sleep, the build isn't done, and one click in Blood Pressure keeps it awake.">
+    <source src="film.mp4" type="video/mp4">
+  </video>
+</section>
+
+<section class="wrap">
+  <h2>It has one job</h2>
+  <dl>
+    <div><dt>Pick a time</dt><dd>15 minutes, 30 minutes, 1 hour, or indefinitely. It lights up red. Click it again to stop.</dd></div>
+    <div><dt>Or don't open it</dt><dd>Right-click the drop to turn it on or off. Filled means awake.</dd></div>
+    <div><dt>Let the screen sleep</dt><dd>The Mac keeps working in the dark.</dd></div>
+    <div><dt>Won't bleed you dry</dt><dd>It stops at 20% battery. Start it below 20% and it keeps going, because you asked.</dd></div>
+    <div><dt>Lets go when it dies</dt><dd>macOS drops the hold the moment the app exits, even after a crash.</dd></div>
+    <div><dt>Keeps to itself</dt><dd>About 630 KB. No Dock icon, no account, no analytics, no network code at all.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap two">
+  <div>
+    <h2>Scripts can click it too</h2>
+    <p>Every widget button sends the app a link. Your scripts, Shortcuts and launchers get the same ones.</p>
+  </div>
+<pre tabindex="0" aria-label="Example commands"><code>open -g bloodpressure://on      <i># until you stop it</i>
+open -g bloodpressure://1h30m   <i># or 45m, or 2h</i>
+open -g bloodpressure://toggle
+open -g bloodpressure://off</code></pre>
+</section>
+
+<section class="wrap two">
+  <h2>What it won't do</h2>
+  <div>
+    <p>Closing the lid still puts a MacBook to sleep. Staying awake with it closed needs admin rights, and cooks a Mac in a bag.</p>
+    <p>No triggers, no schedules, no fake mouse movement. <a href="https://apps.apple.com/app/amphetamine/id937984704">Amphetamine</a> has all of that, and it's free.</p>
+  </div>
+</section>
+
+<section class="wrap two" id="install">
+  <h2>Install it</h2>
+  <div>
+    <ol>
+      <li>Get the zip from <a href="https://github.com/aclarkk/blood-pressure/releases">Releases</a> and unzip it.</li>
+      <li>Drag <b>Blood Pressure</b> to Applications and open it.</li>
+      <!-- beta: remove this step once a notarized build is out -->
+      <li>It's a beta that Apple hasn't notarized yet, so macOS will block it. Go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
+      <!-- /beta -->
+      <li>For the widget, click the date in the menu bar, choose <b>Edit Widgets</b>, and search for Blood Pressure.</li>
+    </ol>
+    <p>Don't trust a stranger's binary? Good. <a href="https://github.com/aclarkk/blood-pressure#build-it">Read the code and build it.</a></p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>Written in <a href="https://github.com/anomalyco/blood">Blood</a>, film made with <a href="https://github.com/anomalyco/bloodshot">Bloodshot</a>. MIT licensed. The look is borrowed from <a href="https://blood-lang.org">blood-lang.org</a> with love.</p>
+  <p>An independent project, not made or endorsed by the Blood team.</p>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  const still = matchMedia('(prefers-reduced-motion: reduce)')
+  let end = 0, picked = null, began = 0, frame = 0, clock = 0
+
+  // Torn edges, as `paint_slab` draws them in src/paint.blood.
+  const tear = el => {
+    const w = el.offsetWidth, h = el.offsetHeight, points = []
+    let seed = 0x9E37
+    for (let side = 0; side < 4; side++) {
+      const steps = side % 2 ? 9 : w > 100 ? 32 : 20
+      for (let i = 0; i < steps; i++) {
+        const t = i / steps
+        seed = (seed * 1103 + 12345) % 65536
+        const dx = (seed % 256 / 128 - 1) * .8, dy = ((seed >> 8) / 128 - 1) * .8
+        const [x, y] = [[1 + (w - 2) * t, 1], [w - 1, 1 + (h - 2) * t], [w - 1 - (w - 2) * t, h - 1], [1, h - 1 - (h - 2) * t]][side]
+        points.push(`${(x + dx).toFixed(1)}px ${(y + dy).toFixed(1)}px`)
+      }
+    }
+    el.style.clipPath = `polygon(${points})`
+  }
+  const tearAll = () => document.querySelectorAll('.torn').forEach(tear)
+
+  // The heartbeat, as `paint_trace` draws it.
+  const xs = [0, 30, 37, 44, 54, 58, 65, 73, 78, 92, 101, 110], ys = [0, 0, .16, 0, 0, -.2, 1, -.62, 0, 0, .26, 0]
+  const beat = x => {
+    x %= 134
+    for (let i = 0; i < 11; i++) if (x < xs[i + 1]) return ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / (xs[i + 1] - xs[i])
+    return 0
+  }
+  const canvas = $('trace'), c = canvas.getContext('2d')
+  const draw = now => {
+    const W = 268, TAIL = 170, dpr = devicePixelRatio || 1, k = canvas.clientWidth / W
+    canvas.width = canvas.clientWidth * dpr
+    canvas.height = canvas.clientHeight * dpr
+    c.scale(k * dpr, k * dpr)
+    c.lineCap = c.lineJoin = 'round'
+    c.lineWidth = 2
+    const line = (from, to, style) => {
+      c.strokeStyle = style
+      c.beginPath()
+      for (let x = from; x <= to; x += 1.5) c.lineTo(x, 26 - beat(x) * 22)
+      c.stroke()
+    }
+    if (!picked) {
+      c.strokeStyle = '#383838'
+      c.beginPath(); c.moveTo(1, 26); c.lineTo(W - 1, 26); c.stroke()
+      return
+    }
+    line(1, W - 1, '#4a121c')
+    const head = still.matches ? 150 : (now - began) / 2600 % 1 * (W + TAIL)
+    for (let x = 1; x < W - 1; x += 6) {
+      const behind = head - x
+      if (behind >= 0 && behind <= TAIL) line(x, Math.min(x + 6, head, W - 1), `rgba(220,31,58,${1 - behind / TAIL})`)
+    }
+    if (head < W - 3) { c.fillStyle = '#f2f2f2'; c.beginPath(); c.arc(head, 26 - beat(head) * 22, 2.5, 0, 7); c.fill() }
+    if (!still.matches) frame = requestAnimationFrame(draw)
+  }
+
+  const show = () => {
+    const on = picked !== null, timed = on && picked !== 'on'
+    const minutes = Math.max(1, Math.ceil((end - Date.now()) / 60000))
+    document.body.classList.toggle('awake', on)
+    $('mood').textContent = on ? 'is awake.' : 'wants to sleep.'
+    $('state').textContent = on ? 'AWAKE' : 'OFF'
+    $('until').textContent = !on ? 'this Mac can sleep' : timed ? 'until ' + new Date(end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'until you stop it'
+    $('left').textContent = !timed ? '' : (minutes === 60 ? '1h' : minutes + 'm') + ' left'
+    document.querySelectorAll('[data-pick]').forEach(b => {
+      if (b.dataset.pick === 'off') b.disabled = !on
+      else b.setAttribute('aria-pressed', b.dataset.pick === picked)
+    })
+  }
+  const pick = what => {
+    picked = what === 'off' || what === picked ? null : what
+    end = picked && picked !== 'on' ? Date.now() + picked * 60000 : 0
+    began = performance.now()
+    clearInterval(clock)
+    if (end) clock = setInterval(() => Date.now() >= end ? pick('off') : show(), 1000)
+    show()
+    cancelAnimationFrame(frame)
+    draw(began)
+  }
+  document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => pick(b.dataset.pick)))
+  const settle = () => { tearAll(); cancelAnimationFrame(frame); draw(performance.now()) }
+  addEventListener('resize', settle)
+  document.fonts.ready.then(settle)
+  settle()
+})()
+</script>
+</body>
+</html>
